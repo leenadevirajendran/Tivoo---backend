@@ -1,0 +1,93 @@
+# Tivoo Real-Time WebSocket Events Contract
+
+All WebSocket event names are `snake_case` and match the exact event strings emitted by `realtime_hub` (`app/realtime/connection_manager.py`) and handled in `app/modules/chat_realtime/router.py`.
+
+Every server-pushed `realtime_hub` message uses the standard envelope:
+
+```json
+{
+  "event": "<event_name>",
+  "data": { ... },
+  "timestamp": "2026-12-01T00:00:00.000000+00:00"
+}
+```
+
+---
+
+## 1. Live Stream Channel: `/ws/live/{room_id}`
+
+- **Auth**: Optional (`?token=<jwt>` or `Authorization: Bearer <jwt>`). Anonymous clients may listen; sending chat/barrage/heart frames requires a valid token.
+- **Room Key**: `{room_id}` (UUID from `live_rooms.id`).
+
+### Client -> Server Frames
+
+| Frame `type` | Payload Fields | Auth Required | Backend Behavior |
+|---|---|---|---|
+| `ping` | `{ "type": "ping" }` | No | Replies directly with `{ "event": "pong", "data": {} }`. |
+| `chat` | `{ "type": "chat", "content": "...", "colorHex": "#FFFFFF" }` | Yes | Persists `LiveChatMessage` (`messageType="chat"`) and broadcasts `live_chat`. |
+| `barrage` | `{ "type": "barrage", "content": "...", "colorHex": "#FFFFFF" }` | Yes | Persists `LiveChatMessage` (`messageType="barrage"`) and broadcasts `live_barrage`. |
+| `heart` | `{ "type": "heart", "content": "heart", "colorHex": "#FFFFFF" }` | Yes | Persists `LiveChatMessage` (`messageType="heart"`) and broadcasts `live_chat`. |
+
+### Server -> Client Events
+
+| Event Name | Emitter (`backend/app`) | `data` Payload |
+|---|---|---|
+| `room_started` | `live_gateway/service.py` (`start_room`) | `{ "roomId": str, "startedAt": str \| null }` |
+| `room_ended` | `live_gateway/service.py` (`end_room`) | `{ "roomId": str, "endedAt": str }` |
+| `viewer_count_updated` | `live_gateway/service.py` (`join_room`, `leave_room`) | `{ "roomId": str, "viewerCount": int }` |
+| `live_like` | `live_gateway/service.py` (`like_room`) | `{ "roomId": str, "userId": str, "likesCount": int }` |
+| `live_chat` | `chat_realtime/service.py` (`send_live_message`) | Serialized `LiveChatMessageResponse` (`id`, `roomId`, `senderId`, `senderName`, `senderUsername`, `senderAvatar`, `messageType`, `content`, `colorHex`, `isPinned`, `createdAt`) |
+| `live_barrage` | `chat_realtime/service.py` (`send_live_message` when `messageType == "barrage"`) | Serialized `LiveChatMessageResponse` (same schema as `live_chat`) |
+| `gift_sent` | `wallet_gifts/service.py` (`send_gift`) | `{ "transactionId", "giftId", "giftCode", "giftName", "icon", "animationUrl", "senderId", "senderName", "senderUsername", "senderVipLevel", "receiverId", "quantity", "comboStreak", "totalCoins", "diamondsCredited" }` |
+| `pk_started` | `pk_battle/service.py` (`_broadcast_battle_event`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`id`, `status`, `durationSeconds`, `secondsLeft`, `coverUrl`, `hostA`, `hostB`, `winnerId`, `isDraw`, `startedAt`, `endsAt`, `endedAt`, `createdAt`) |
+| `pk_score_updated` | `pk_battle/service.py` (`add_score`) & `wallet_gifts/service.py` (`send_gift`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (plus `lastGifter` object when emitted from `add_score`) |
+| `pk_ended` | `pk_battle/service.py` (`finalize_battle`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`status: "ended"`, `winnerId`, `isDraw`) |
+| `pong` | `chat_realtime/router.py` | `{}` |
+| `error` | `chat_realtime/router.py` | `{ "message": str }` |
+
+---
+
+## 2. PK Battle Channel: `/ws/pk/{battle_id}`
+
+- **Auth**: Public (spectator / participant subscription).
+- **Room Key**: `pk:{battle_id}` (`battle_id` from `pk_battles.id`).
+
+### Client -> Server Frames
+
+| Frame `type` | Payload Fields | Auth Required | Backend Behavior |
+|---|---|---|---|
+| `ping` | `{ "type": "ping" }` | No | Replies directly with `{ "event": "pong", "data": {} }`. |
+
+### Server -> Client Events
+
+| Event Name | Emitter (`backend/app`) | `data` Payload |
+|---|---|---|
+| `pk_started` | `pk_battle/service.py` (`join_matchmaking_queue`, `accept_challenge`) | Serialized `PkBattleResponse` |
+| `pk_score_updated` | `pk_battle/service.py` (`add_score`) & `wallet_gifts/service.py` (`send_gift`) | Serialized `PkBattleResponse` (`hostA.score`, `hostB.score`, `secondsLeft`, etc.) |
+| `pk_ended` | `pk_battle/service.py` (`finalize_battle`) | Serialized `PkBattleResponse` (`status: "ended"`, `winnerId`, `isDraw`) |
+| `pong` | `chat_realtime/router.py` | `{}` |
+
+---
+
+## 3. User / Direct Messaging Channel: `/ws/dm`
+
+- **Auth**: Required (`?token=<jwt>` or `Authorization: Bearer <jwt>`). Closes with WebSocket code `4401` if missing or invalid.
+- **Routing**: User-scoped delivery via `realtime_hub.connect_user(user_id, websocket)` and `realtime_hub.send_to_user_sync(...)`.
+
+### Client -> Server Frames
+
+| Frame `type` | Payload Fields | Auth Required | Backend Behavior |
+|---|---|---|---|
+| `ping` | `{ "type": "ping" }` | Yes | Replies directly with `{ "event": "pong", "data": {} }`. |
+| `send_dm` | `{ "type": "send_dm", "recipientId": str, "messageType": "text" \| "image" \| "heart", "content": str, "mediaUrl": str \| null }` | Yes | Persists `DmMessage` and pushes `dm_message` to both recipient and sender. |
+
+### Server -> Client Events
+
+| Event Name | Emitter (`backend/app`) | `data` Payload |
+|---|---|---|
+| `dm_message` | `chat_realtime/service.py` (`send_dm`) | Serialized `DmMessageResponse` (`id`, `conversationId`, `senderId`, `recipientId`, `senderName`, `senderUsername`, `senderAvatar`, `messageType`, `content`, `mediaUrl`, `isRead`, `readAt`, `createdAt`) |
+| `dm_read` | `chat_realtime/service.py` (`list_dm_messages`, `mark_conversation_read`) | `{ "conversationId": str, "readerId": str, "readAt": str }` |
+| `notification` | `notifications_fcm/service.py` (`dispatch_notification`) | Serialized `NotificationResponse` (`id`, `userId`, `actorId`, `notificationType`, `title`, `body`, `data`, `fcmStatus`, `fcmError`, `isRead`, `readAt`, `createdAt`) |
+| `pk_challenge` | `pk_battle/service.py` (`create_challenge`) | Serialized `PkBattleResponse` (sent to `opponent.id`) |
+| `pong` | `chat_realtime/router.py` | `{}` |
+| `error` | `chat_realtime/router.py` | `{ "message": str }` |
