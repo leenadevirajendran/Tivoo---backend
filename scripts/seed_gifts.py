@@ -6,18 +6,13 @@ taglines, and Flutter image/animation asset paths defined in
 Safe to run multiple times: existing rows (matched by unique `code`) are
 updated in place if changed or skipped if identical, never duplicated.
 
-How to run (against Hostinger MySQL from Render Shell without secrets in code):
-1. Confirm `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, and
-   `JWT_SECRET_KEY` are configured under Render Dashboard -> Environment.
-   Render injects those environment variables automatically; never put
-   passwords in this file or commit `.env`.
-2. Open Render Dashboard -> your backend Web Service -> **Shell**.
-3. Run:
-       python scripts/seed_gifts.py
-4. Re-run to verify idempotency (second run reports `inserted=0, updated=0, skipped=22`)
-   and check `GET /api/gifts` to confirm all items are live.
+How to run:
+- Production (Hostinger MySQL): Open Hostinger -> phpMyAdmin, select your `tivoo`
+  database, open the **SQL** tab, paste and run `scripts/seed_gifts.sql`
+  (no passwords or secrets in code). Both `seed_gifts.sql` and this script are
+  safe to run multiple times.
 
-Local run (from `/backend` using `.env`):
+Local run (from `/backend` when a local database is configured in `.env`):
     .venv/bin/python scripts/seed_gifts.py
 """
 
@@ -187,7 +182,7 @@ GIFT_CATALOG_SEED: tuple[SeedGiftSpec, ...] = (
         name="Super Car",
         category="Popular",
         icon="🏎️",
-        coin_cost=500,
+        coin_cost=800,
         animation_url="assets/gift_super_car.png",
         tagline="Turbocharged Moving Supercar",
         sort_order=14,
@@ -225,9 +220,9 @@ GIFT_CATALOG_SEED: tuple[SeedGiftSpec, ...] = (
     SeedGiftSpec(
         code="gift_ani10_roses",
         name="Roses",
-        category="Romantic",
+        category="Love",
         icon="🌹",
-        coin_cost=100000,
+        coin_cost=1000,
         animation_url="assets/gifts/roses_stream_hero.jpg",
         tagline="Bloom, Spread, Touch Hearts",
         sort_order=18,
