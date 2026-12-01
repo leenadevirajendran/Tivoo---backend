@@ -42,8 +42,8 @@ class Settings(BaseSettings):
     # Security & JWT
     jwt_secret_key: str = Field(..., min_length=32)
     jwt_algorithm: str = Field(default="HS256")
-    access_token_expire_minutes: int = Field(default=60, ge=5)
-    refresh_token_expire_days: int = Field(default=30, ge=1)
+    access_token_expire_minutes: int = Field(default=43200, ge=5)  # 30 days
+    refresh_token_expire_days: int = Field(default=180, ge=1)      # 180 days
     otp_expire_minutes: int = Field(default=10, ge=1)
     otp_length: int = Field(default=6, ge=4, le=8)
     otp_max_attempts: int = Field(default=5, ge=1)
