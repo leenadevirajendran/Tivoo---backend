@@ -331,6 +331,14 @@ def test_follow_video_upload_hls_transcoding_and_feed() -> None:
             assert follow_res.status_code == 200
             assert follow_res.json()["status"] == "following"
 
+            # Unauthenticated upload must be rejected (no auto-created users)
+            unauth_upload = client.post(
+                "/api/videos",
+                files={"video": ("clip.mp4", mp4_bytes, "video/mp4")},
+                data={"caption": "Should fail"},
+            )
+            assert unauth_upload.status_code == 401
+
             # Upload real MP4 reel by User 1
             upload_res = client.post(
                 "/api/videos",

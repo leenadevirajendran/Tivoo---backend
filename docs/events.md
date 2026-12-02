@@ -40,7 +40,7 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 | `live_barrage` | `chat_realtime/service.py` (`send_live_message` when `messageType == "barrage"`) | Serialized `LiveChatMessageResponse` (same schema as `live_chat`) |
 | `gift_sent` | `wallet_gifts/service.py` (`send_gift`) | `{ "transactionId", "giftId", "giftCode", "giftName", "icon", "animationUrl", "senderId", "senderName", "senderUsername", "senderVipLevel", "receiverId", "quantity", "comboStreak", "totalCoins", "diamondsCredited" }` |
 | `pk_started` | `pk_battle/service.py` (`_broadcast_battle_event`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`id`, `status`, `durationSeconds`, `secondsLeft`, `coverUrl`, `hostA`, `hostB`, `winnerId`, `isDraw`, `startedAt`, `endsAt`, `endedAt`, `createdAt`) |
-| `pk_score_updated` | `pk_battle/service.py` (`add_score`) & `wallet_gifts/service.py` (`send_gift`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (plus `lastGifter` object when emitted from `add_score`) |
+| `pk_score_updated` | `wallet_gifts/service.py` (`send_gift`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` |
 | `pk_ended` | `pk_battle/service.py` (`finalize_battle`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`status: "ended"`, `winnerId`, `isDraw`) |
 | `pong` | `chat_realtime/router.py` | `{}` |
 | `error` | `chat_realtime/router.py` | `{ "message": str }` |
@@ -63,7 +63,7 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 | Event Name | Emitter (`backend/app`) | `data` Payload |
 |---|---|---|
 | `pk_started` | `pk_battle/service.py` (`join_matchmaking_queue`, `accept_challenge`) | Serialized `PkBattleResponse` |
-| `pk_score_updated` | `pk_battle/service.py` (`add_score`) & `wallet_gifts/service.py` (`send_gift`) | Serialized `PkBattleResponse` (`hostA.score`, `hostB.score`, `secondsLeft`, etc.) |
+| `pk_score_updated` | `wallet_gifts/service.py` (`send_gift`) | Serialized `PkBattleResponse` (`hostA.score`, `hostB.score`, `secondsLeft`, etc.) |
 | `pk_ended` | `pk_battle/service.py` (`finalize_battle`) | Serialized `PkBattleResponse` (`status: "ended"`, `winnerId`, `isDraw`) |
 | `pong` | `chat_realtime/router.py` | `{}` |
 

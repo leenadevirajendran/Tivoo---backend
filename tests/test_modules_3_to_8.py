@@ -177,6 +177,14 @@ def test_pk_battle_engine_matchmaking_and_settlement() -> None:
             assert b_res.status_code == 200
             assert b_res.json()["secondsLeft"] > 0
 
+            # 3b. Removed /score endpoint must not exist (scores come only from /api/gifts/send)
+            score_res = client.post(
+                f"/api/pk/battles/{battle_id}/score",
+                headers=h_a,
+                json={"targetHostId": host_a_id, "points": 100},
+            )
+            assert score_res.status_code in (404, 405)
+
             # 4. End battle early
             end_res = client.post(f"/api/pk/battles/{battle_id}/end", headers=h_a)
             assert end_res.status_code == 200

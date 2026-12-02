@@ -14,7 +14,6 @@ from app.modules.pk_battle.schemas import (
     PkChallengeRequest,
     PkQueueJoinRequest,
     PkQueueMatchResponse,
-    PkScoreRequest,
 )
 from app.modules.pk_battle.service import pk_battle_service
 
@@ -69,17 +68,6 @@ def decline_pk_challenge(
 ) -> PkBattleResponse:
     """Decline or withdraw a pending PK challenge."""
     return pk_battle_service.decline_challenge(db, current_user, battle_id)
-
-
-@router.post("/battles/{battle_id}/score", response_model=PkBattleResponse)
-def add_pk_battle_score(
-    battle_id: str,
-    payload: PkScoreRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> PkBattleResponse:
-    """Send gifts or points to a host during an active PK battle."""
-    return pk_battle_service.add_score(db, current_user, battle_id, payload)
 
 
 @router.post("/battles/{battle_id}/end", response_model=PkBattleResponse)

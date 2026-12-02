@@ -20,12 +20,6 @@ class PkAcceptRequest(BaseModel):
     roomId: str | None = None
 
 
-class PkScoreRequest(BaseModel):
-    targetHostId: str = Field(..., min_length=1, max_length=64)
-    points: int = Field(default=10, ge=1, le=100000)
-    giftName: str = Field(default="Heart", max_length=64)
-
-
 class PkHostSummary(BaseModel):
     id: str
     name: str

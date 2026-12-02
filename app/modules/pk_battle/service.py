@@ -10,7 +10,7 @@ from app.core.security import utc_now
 from app.models.user import User
 from app.modules.live_gateway.models import LiveRoom
 from app.modules.notifications_fcm.service import notification_service
-from app.modules.pk_battle.models import PkBattle, PkQueueEntry, PkScoreEvent
+from app.modules.pk_battle.models import PkBattle, PkQueueEntry
 from app.modules.pk_battle.schemas import (
     PkAcceptRequest,
     PkBattleListResponse,
@@ -19,7 +19,6 @@ from app.modules.pk_battle.schemas import (
     PkHostSummary,
     PkQueueJoinRequest,
     PkQueueMatchResponse,
-    PkScoreRequest,
 )
 from app.realtime.connection_manager import realtime_hub
 
@@ -355,66 +354,6 @@ class PkBattleService:
             raise BadRequestError("Battle was already declined")
         ended = self.finalize_battle(db, battle)
         return self.serialize_battle(ended)
-
-    def add_score(
-        self,
-        db: Session,
-        current_user: User,
-        battle_id: str,
-        payload: PkScoreRequest,
-    ) -> PkBattleResponse:
-        battle = db.scalar(
-            select(PkBattle)
-            .options(joinedload(PkBattle.host_a), joinedload(PkBattle.host_b))
-            .where(PkBattle.id == battle_id)
-        )
-        if not battle:
-            raise NotFoundError("PK battle not found")
-        if battle.status != "active":
-            raise BadRequestError(f"Cannot score: PK battle is {battle.status}")
-
-        battle = self.auto_finalize_if_expired(db, battle)
-        if battle.status == "ended":
-            raise BadRequestError("PK battle has already ended")
-
-        target_id = payload.targetHostId
-        if target_id not in (battle.host_a_id, battle.host_b_id):
-            raise BadRequestError("Target host is not part of this PK battle")
-
-        if target_id == battle.host_a_id:
-            battle.host_a_score += payload.points
-        else:
-            battle.host_b_score += payload.points
-
-        score_event = PkScoreEvent(
-            battle_id=battle.id,
-            target_host_id=target_id,
-            sender_id=current_user.id,
-            points_added=payload.points,
-            host_a_score_after=battle.host_a_score,
-            host_b_score_after=battle.host_b_score,
-        )
-        db.add(score_event)
-        db.commit()
-        db.refresh(battle)
-
-        # Broadcast live score update via WebSocket
-        data = self.serialize_battle(battle).model_dump(mode="json")
-        data["lastGifter"] = {
-            "id": current_user.id,
-            "name": current_user.name,
-            "avatarUrl": current_user.avatar_url or "",
-            "giftName": payload.giftName,
-            "points": payload.points,
-            "targetHostId": target_id,
-        }
-        realtime_hub.broadcast_room_sync(f"pk:{battle.id}", "pk_score_updated", data)
-        if battle.room_a_id:
-            realtime_hub.broadcast_room_sync(battle.room_a_id, "pk_score_updated", data)
-        if battle.room_b_id:
-            realtime_hub.broadcast_room_sync(battle.room_b_id, "pk_score_updated", data)
-
-        return self.serialize_battle(battle)
 
     def get_battle(self, db: Session, battle_id: str) -> PkBattleResponse:
         battle = db.scalar(

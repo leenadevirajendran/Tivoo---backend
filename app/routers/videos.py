@@ -2,7 +2,6 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user, get_optional_current_user
@@ -60,38 +59,13 @@ def upload_video(
     location: str | None = Form(default=None, max_length=120),
     music_title: str | None = Form(default=None, max_length=160),
     snap_lens_name: str | None = Form(default=None, max_length=120),
-    author_id: str | None = Form(default=None, max_length=36),
-    author_name: str | None = Form(default=None, max_length=100),
-    author_username: str | None = Form(default=None, max_length=50),
-    author_avatar: str | None = Form(default=None, max_length=512),
-    current_user: User | None = Depends(get_optional_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> VideoPostResponse:
     """Upload a recorded reel to configured storage and enqueue FFmpeg H.264/HLS transcoding."""
-    author = current_user
-    if not author and author_id:
-        author = db.get(User, author_id)
-    if not author and author_username:
-        clean_uname = author_username.strip().replace("@", "")
-        author = db.scalars(select(User).where(User.username == clean_uname)).first()
-    if not author and author_name:
-        author = db.scalars(select(User).where(User.name == author_name.strip())).first()
-    if not author:
-        import uuid
-        clean_uname = author_username.strip().replace("@", "") if author_username else f"user_{uuid.uuid4().hex[:4]}"
-        author = User(
-            id=author_id or str(uuid.uuid4()),
-            name=author_name.strip() if author_name else "Tivoo Creator",
-            username=clean_uname,
-            email=f"{clean_uname}@tivoo.live",
-            avatar_url=author_avatar or "",
-        )
-        db.add(author)
-        db.commit()
-        db.refresh(author)
     return feed_service.upload_video(
         db=db,
-        author=author,
+        author=current_user,
         video_file=video,
         thumbnail_file=thumbnail,
         caption=caption,
