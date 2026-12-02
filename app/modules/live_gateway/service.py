@@ -1,4 +1,5 @@
 from __future__ import annotations
+from datetime import datetime, timedelta
 import hmac
 import secrets
 
@@ -136,8 +137,10 @@ class LiveGatewayService:
         if room.status == "ended":
             raise BadRequestError("Live room has already ended")
         if room.status != "live":
+            now = utc_now()
             room.status = "live"
-            room.started_at = utc_now()
+            room.started_at = now
+            room.last_heartbeat_at = now
             host.live_streams_count += 1
             db.commit()
             db.refresh(room)
@@ -154,23 +157,27 @@ class LiveGatewayService:
             )
         return self._serialize_room(room)
 
+    @staticmethod
+    def _finalize_room_ended(db: Session, room: LiveRoom, now: datetime) -> None:
+        room.status = "ended"
+        room.ended_at = now
+        room.viewer_count = 0
+        active_rows = list(
+            db.scalars(
+                select(LiveParticipant).where(
+                    and_(LiveParticipant.room_id == room.id, LiveParticipant.is_active.is_(True))
+                )
+            ).all()
+        )
+        for row in active_rows:
+            row.is_active = False
+            row.left_at = now
+
     def end_room(self, db: Session, host: User, room_id: str) -> LiveRoomResponse:
         room = self._require_host_room(db, host, room_id)
         if room.status != "ended":
             now = utc_now()
-            room.status = "ended"
-            room.ended_at = now
-            room.viewer_count = 0
-            active_rows = list(
-                db.scalars(
-                    select(LiveParticipant).where(
-                        and_(LiveParticipant.room_id == room.id, LiveParticipant.is_active.is_(True))
-                    )
-                ).all()
-            )
-            for row in active_rows:
-                row.is_active = False
-                row.left_at = now
+            self._finalize_room_ended(db, room, now)
             db.commit()
             db.refresh(room)
             realtime_hub.broadcast_room_sync(
@@ -179,6 +186,54 @@ class LiveGatewayService:
                 {"roomId": room.id, "endedAt": now.isoformat()},
             )
         return self._serialize_room(room)
+
+    def heartbeat_room(self, db: Session, host: User, room_id: str) -> dict[str, str]:
+        room = self._require_host_room(db, host, room_id)
+        if room.status == "ended":
+            raise BadRequestError("Live room has already ended")
+        now = utc_now()
+        room.last_heartbeat_at = now
+        host_participant = db.scalar(
+            select(LiveParticipant).where(
+                and_(LiveParticipant.room_id == room.id, LiveParticipant.user_id == host.id)
+            )
+        )
+        if host_participant:
+            host_participant.last_heartbeat_at = now
+        db.commit()
+        return {
+            "roomId": room.id,
+            "status": room.status,
+            "lastHeartbeatAt": now.isoformat(),
+        }
+
+    def cleanup_stale_rooms(self, db: Session, stale_seconds: int = 90) -> int:
+        now = utc_now()
+        cutoff = now - timedelta(seconds=stale_seconds)
+        last_seen = func.coalesce(
+            LiveRoom.last_heartbeat_at,
+            LiveRoom.started_at,
+            LiveRoom.created_at,
+        )
+        stale_rooms = list(
+            db.scalars(
+                select(LiveRoom).where(
+                    and_(LiveRoom.status == "live", last_seen < cutoff)
+                )
+            ).all()
+        )
+        if not stale_rooms:
+            return 0
+        for room in stale_rooms:
+            self._finalize_room_ended(db, room, now)
+        db.commit()
+        for room in stale_rooms:
+            realtime_hub.broadcast_room_sync(
+                room.id,
+                "room_ended",
+                {"roomId": room.id, "endedAt": now.isoformat()},
+            )
+        return len(stale_rooms)
 
     def issue_host_rtc_token(self, db: Session, host: User, room_id: str) -> RtcTokenResponse:
         room = self._require_host_room(db, host, room_id)

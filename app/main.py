@@ -2,6 +2,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import logging
 import mimetypes
 
 from fastapi import FastAPI
@@ -10,10 +11,11 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.config import BACKEND_ROOT, get_settings
 from app.core.exceptions import register_exception_handlers
-from app.db.session import init_db
+from app.db.session import SessionLocal, init_db
 from app.modules.chat_realtime import chat_router, dm_router, ws_router
 from app.modules.leaderboards_vip import leaderboard_router, vip_router
 from app.modules.live_gateway import router as live_router
+from app.modules.live_gateway.service import live_gateway_service
 from app.modules.notifications_fcm import router as notifications_router
 from app.modules.pk_battle import router as pk_router
 from app.modules.wallet_gifts import gifts_router, wallet_router, webhooks_router
@@ -39,6 +41,31 @@ def _register_media_mime_types() -> None:
     mimetypes.add_type("image/webp", ".webp")
 
 
+_logger = logging.getLogger(__name__)
+_CLEANUP_INTERVAL_SECONDS = 60
+_STALE_ROOM_SECONDS = 90
+
+
+def _run_stale_live_cleanup() -> int:
+    with SessionLocal() as db:
+        return live_gateway_service.cleanup_stale_rooms(db, stale_seconds=_STALE_ROOM_SECONDS)
+
+
+async def _stale_live_cleanup_loop(stop_event: asyncio.Event) -> None:
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=_CLEANUP_INTERVAL_SECONDS)
+            break
+        except asyncio.TimeoutError:
+            pass
+        try:
+            ended_count = await asyncio.to_thread(_run_stale_live_cleanup)
+            if ended_count:
+                _logger.info("Ended %s stale live room(s) after missed heartbeat.", ended_count)
+        except Exception:
+            _logger.exception("Stale live room cleanup failed.")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Initialize MySQL schema, bind WebSocket event loop, and clean up workers on shutdown."""
@@ -47,9 +74,16 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         settings.local_storage_path.mkdir(parents=True, exist_ok=True)
     init_db()
     realtime_hub.set_event_loop(asyncio.get_running_loop())
+    stop_event = asyncio.Event()
+    cleanup_task = asyncio.create_task(_stale_live_cleanup_loop(stop_event))
     try:
         yield
     finally:
+        stop_event.set()
+        try:
+            await cleanup_task
+        except asyncio.CancelledError:
+            pass
         transcoder_service.shutdown()
 
 

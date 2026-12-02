@@ -95,6 +95,16 @@ def end_live_room(
     return live_gateway_service.end_room(db, current_user, room_id)
 
 
+@router.post("/rooms/{room_id}/heartbeat")
+def heartbeat_live_room(
+    room_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Update last_heartbeat_at for an active live room (host only)."""
+    return live_gateway_service.heartbeat_room(db, current_user, room_id)
+
+
 @router.post("/rooms/{room_id}/rotate-key", response_model=LiveRoomCreatedResponse)
 def rotate_live_stream_key(
     room_id: str,

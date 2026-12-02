@@ -33,7 +33,7 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 | Event Name | Emitter (`backend/app`) | `data` Payload |
 |---|---|---|
 | `room_started` | `live_gateway/service.py` (`start_room`) | `{ "roomId": str, "startedAt": str \| null }` |
-| `room_ended` | `live_gateway/service.py` (`end_room`) | `{ "roomId": str, "endedAt": str }` |
+| `room_ended` | `live_gateway/service.py` (`end_room`, `cleanup_stale_rooms`) | `{ "roomId": str, "endedAt": str }` |
 | `viewer_count_updated` | `live_gateway/service.py` (`join_room`, `leave_room`) | `{ "roomId": str, "viewerCount": int }` |
 | `live_like` | `live_gateway/service.py` (`like_room`) | `{ "roomId": str, "userId": str, "likesCount": int }` |
 | `live_chat` | `chat_realtime/service.py` (`send_live_message`) | Serialized `LiveChatMessageResponse` (`id`, `roomId`, `senderId`, `senderName`, `senderUsername`, `senderAvatar`, `messageType`, `content`, `colorHex`, `isPinned`, `createdAt`) |

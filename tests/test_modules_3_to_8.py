@@ -112,6 +112,14 @@ def test_live_streaming_gateway_lifecycle() -> None:
             assert start_res.json()["status"] == "live"
             assert start_res.json()["startedAt"] is not None
 
+            # 3b. Host heartbeat succeeds; non-host heartbeat is forbidden
+            hb_res = client.post(f"/api/live/rooms/{room_id}/heartbeat", headers=host_h)
+            assert hb_res.status_code == 200
+            assert hb_res.json()["roomId"] == room_id
+            assert hb_res.json()["lastHeartbeatAt"]
+            viewer_hb_res = client.post(f"/api/live/rooms/{room_id}/heartbeat", headers=viewer_h)
+            assert viewer_hb_res.status_code == 403
+
             # 4. Viewer joins room (provider=rtmp gives HLS playback URL directly)
             join_res = client.post(f"/api/live/rooms/{room_id}/join", headers=viewer_h)
             assert join_res.status_code == 200
