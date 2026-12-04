@@ -183,14 +183,36 @@ def test_auth_otp_and_profile_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None
             assert me_res.status_code == 200
             assert me_res.json()["username"] == username
 
-            # 3. Profile update & avatar upload
+            # 3. Profile update, username availability check, avatar upload & delete
             patch_res = client.patch(
                 "/api/profiles/me",
                 headers={"Authorization": f"Bearer {access_token}"},
-                json={"bio": "Updated bio in MySQL"},
+                json={
+                    "bio": "Updated bio in MySQL",
+                    "links": ["tivoo.app"],
+                    "gender": "Prefer not to say",
+                    "dateOfBirth": "1999-05-12",
+                    "category": "Music",
+                },
             )
             assert patch_res.status_code == 200
-            assert patch_res.json()["bio"] == "Updated bio in MySQL"
+            patch_data = patch_res.json()
+            assert patch_data["bio"] == "Updated bio in MySQL"
+            assert patch_data["links"] == ["https://tivoo.app"]
+            assert patch_data["gender"] == "Prefer not to say"
+            assert patch_data["dateOfBirth"] == "1999-05-12"
+            assert patch_data["category"] == "Music"
+
+            avail_own = client.get(
+                f"/api/profiles/check-username?username={username}",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            assert avail_own.status_code == 200
+            assert avail_own.json()["available"] is True
+
+            taken_res = client.get(f"/api/profiles/check-username?username={username}")
+            assert taken_res.status_code == 200
+            assert taken_res.json()["available"] is False
 
             avatar_res = client.post(
                 "/api/profiles/me/avatar",
@@ -202,6 +224,14 @@ def test_auth_otp_and_profile_lifecycle(monkeypatch: pytest.MonkeyPatch) -> None
             uploaded_urls.append(avatar_url)
             assert avatar_url.startswith("/media/profiles/")
             assert client.get(avatar_url).status_code == 200
+
+            del_avatar_res = client.delete(
+                "/api/profiles/me/avatar",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            assert del_avatar_res.status_code == 200
+            assert del_avatar_res.json()["avatarUrl"] == ""
+            assert client.get(avatar_url).status_code == 404
 
             # 4. Email OTP without app password configured returns 503 and keeps DB clean
             settings = get_settings()

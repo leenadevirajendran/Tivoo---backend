@@ -1,12 +1,13 @@
 from __future__ import annotations
 from typing import Optional
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -43,6 +44,10 @@ class User(Base):
 
     bio: Mapped[str] = mapped_column(String(300), default="", nullable=False)
     about_me: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    links: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    gender: Mapped[str] = mapped_column(String(32), default="", nullable=False)
+    date_of_birth: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    category: Mapped[str] = mapped_column(String(64), default="", nullable=False)
     avatar_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     cover_background_url: Mapped[str] = mapped_column(String(512), default="", nullable=False)
     roles: Mapped[list[str]] = mapped_column(JSON, default=lambda: ["Creator"], nullable=False)

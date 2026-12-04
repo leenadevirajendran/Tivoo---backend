@@ -1,27 +1,52 @@
 from __future__ import annotations
+from datetime import date
 import io
+import re
 import uuid
 
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from app.core.security import utc_now
 from app.models.user import Follow, User
+from app.models.video import Video
 from app.schemas.profile import (
     FollowListResponse,
     FollowRelationshipResponse,
     UpdateProfileRequest,
+    UsernameAvailabilityResponse,
     UserProfileResponse,
 )
 from app.services.storage_service import storage_service
 from app.utils.helpers import format_compact_count, normalize_username
 
+_USERNAME_RE = re.compile(r"^[a-zA-Z0-9._]{3,50}$")
+
 
 class ProfileService:
     """Profile management, media avatars, and persistent MySQL follow relationships."""
+
+    def _extract_storage_key(self, url: str) -> str | None:
+        raw = (url or "").strip()
+        if not raw:
+            return None
+        if raw.startswith("/media/"):
+            return raw.removeprefix("/media/").lstrip("/")
+        if "/media/" in raw:
+            return raw.split("/media/", 1)[1].lstrip("/")
+        return None
+
+    def _delete_old_media(self, url: str) -> None:
+        key = self._extract_storage_key(url)
+        if not key:
+            return
+        try:
+            storage_service.delete_key(key)
+        except Exception:
+            pass
 
     def resolve_follow_status(self, db: Session, viewer_id: str | None, target_id: str) -> tuple[str, bool, Follow | None]:
         """Return (status_label, they_follow_me, outgoing_follow_row)."""
@@ -59,12 +84,17 @@ class ProfileService:
     ) -> UserProfileResponse:
         follow_status, _, _ = self.resolve_follow_status(db, viewer_id, user.id)
         is_owner = viewer_id == user.id or include_private_contact
+        posts_count = db.scalar(select(func.count(Video.id)).where(Video.author_id == user.id)) or 0
         return UserProfileResponse(
             id=user.id,
             name=user.name,
             username=user.username,
             bio=user.bio,
             aboutMe=user.about_me,
+            links=list(user.links or []),
+            gender=user.gender or "",
+            dateOfBirth=user.date_of_birth,
+            category=user.category or "",
             avatarUrl=user.avatar_url,
             coverBackgroundUrl=user.cover_background_url,
             email=(user.email or "") if is_owner else "",
@@ -75,6 +105,7 @@ class ProfileService:
             isPhoneVerified=user.is_phone_verified,
             isPrivate=user.is_private,
             isOnline=user.is_online,
+            postsCount=int(posts_count),
             followingCount=user.following_count,
             followersCount=format_compact_count(user.followers_count),
             followersCountNum=user.followers_count,
@@ -84,6 +115,36 @@ class ProfileService:
             totalViews=format_compact_count(user.total_views),
             followStatus=follow_status,
             createdAt=user.created_at,
+        )
+
+    def check_username_availability(
+        self,
+        db: Session,
+        username: str,
+        viewer_id: str | None = None,
+    ) -> UsernameAvailabilityResponse:
+        normalized = normalize_username(username)
+        if len(normalized) < 3 or not _USERNAME_RE.match(normalized):
+            return UsernameAvailabilityResponse(
+                username=normalized,
+                available=False,
+                message="Use 3-50 letters, numbers, dots (.) or underscores (_).",
+            )
+
+        stmt = select(User.id).where(User.username == normalized)
+        if viewer_id:
+            stmt = stmt.where(User.id != viewer_id)
+        existing_id = db.scalar(stmt)
+        if existing_id is not None:
+            return UsernameAvailabilityResponse(
+                username=normalized,
+                available=False,
+                message="Username is already taken",
+            )
+        return UsernameAvailabilityResponse(
+            username=normalized,
+            available=True,
+            message="Username is available",
         )
 
     def get_profile_by_id_or_username(self, db: Session, identifier: str) -> User:
@@ -99,8 +160,8 @@ class ProfileService:
     def update_profile(self, db: Session, user: User, payload: UpdateProfileRequest) -> UserProfileResponse:
         if payload.username is not None:
             normalized = normalize_username(payload.username)
-            if len(normalized) < 3:
-                raise BadRequestError("Username must be at least 3 valid characters")
+            if len(normalized) < 3 or not _USERNAME_RE.match(normalized):
+                raise BadRequestError("Username must be 3-50 valid characters")
             existing = db.scalar(
                 select(User).where(and_(User.username == normalized, User.id != user.id))
             )
@@ -114,6 +175,30 @@ class ProfileService:
             user.bio = payload.bio.strip()
         if payload.aboutMe is not None:
             user.about_me = payload.aboutMe.strip()
+        if payload.links is not None:
+            cleaned_links: list[str] = []
+            for raw in payload.links:
+                item = raw.strip()
+                if not item:
+                    continue
+                if not item.startswith(("http://", "https://")):
+                    item = f"https://{item}"
+                cleaned_links.append(item[:300])
+                if len(cleaned_links) >= 5:
+                    break
+            user.links = cleaned_links
+        if payload.gender is not None:
+            user.gender = payload.gender.strip()[:32]
+        if payload.dateOfBirth is not None:
+            if payload.dateOfBirth == "":
+                user.date_of_birth = None
+            else:
+                parsed_dob = date.fromisoformat(payload.dateOfBirth)
+                if parsed_dob > utc_now().date():
+                    raise BadRequestError("Date of birth cannot be in the future")
+                user.date_of_birth = parsed_dob
+        if payload.category is not None:
+            user.category = payload.category.strip()[:64]
         if payload.roles is not None:
             user.roles = [r.strip() for r in payload.roles if r.strip()][:5] or ["Creator"]
         if payload.isPrivate is not None:
@@ -153,6 +238,7 @@ class ProfileService:
         key = f"profiles/{user.id}/{kind}_{uuid.uuid4().hex[:12]}.jpg"
         public_url = storage_service.save_bytes(optimized_bytes, key, content_type="image/jpeg")
 
+        old_url = user.avatar_url if kind == "avatar" else user.cover_background_url
         if kind == "avatar":
             user.avatar_url = public_url
         else:
@@ -160,6 +246,20 @@ class ProfileService:
 
         db.commit()
         db.refresh(user)
+        self._delete_old_media(old_url)
+        return self.serialize_profile(db, user, viewer_id=user.id, include_private_contact=True)
+
+    def delete_profile_image(self, db: Session, user: User, kind: str) -> UserProfileResponse:
+        """Clear avatar or cover URL on the user record and delete any local/remote file."""
+        old_url = user.avatar_url if kind == "avatar" else user.cover_background_url
+        if kind == "avatar":
+            user.avatar_url = ""
+        else:
+            user.cover_background_url = ""
+
+        db.commit()
+        db.refresh(user)
+        self._delete_old_media(old_url)
         return self.serialize_profile(db, user, viewer_id=user.id, include_private_contact=True)
 
     def search_profiles(self, db: Session, query_text: str, viewer_id: str | None, limit: int = 20) -> list[UserProfileResponse]:

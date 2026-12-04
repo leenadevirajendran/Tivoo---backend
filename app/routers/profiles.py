@@ -12,6 +12,7 @@ from app.schemas.profile import (
     FollowListResponse,
     FollowRelationshipResponse,
     UpdateProfileRequest,
+    UsernameAvailabilityResponse,
     UserProfileResponse,
 )
 from app.services.profile_service import profile_service
@@ -76,6 +77,15 @@ async def upload_avatar(
     return profile_service.update_profile_image(db, current_user, raw_bytes, kind="avatar")
 
 
+@router.delete("/me/avatar", response_model=UserProfileResponse)
+def delete_avatar(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    """Clear the authenticated user's avatar URL and delete stored media if present."""
+    return profile_service.delete_profile_image(db, current_user, kind="avatar")
+
+
 @router.post("/me/cover", response_model=UserProfileResponse)
 async def upload_cover(
     file: UploadFile = File(...),
@@ -85,6 +95,29 @@ async def upload_cover(
     """Upload and process a new cover background image into configured storage."""
     raw_bytes = await _read_image_upload(file)
     return profile_service.update_profile_image(db, current_user, raw_bytes, kind="cover")
+
+
+@router.delete("/me/cover", response_model=UserProfileResponse)
+def delete_cover(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> UserProfileResponse:
+    """Clear the authenticated user's cover URL and delete stored media if present."""
+    return profile_service.delete_profile_image(db, current_user, kind="cover")
+
+
+@router.get("/check-username", response_model=UsernameAvailabilityResponse)
+def check_username_availability(
+    username: str = Query(..., min_length=1, max_length=60),
+    viewer: User | None = Depends(get_optional_current_user),
+    db: Session = Depends(get_db),
+) -> UsernameAvailabilityResponse:
+    """Check whether a handle is valid and available (excluding the signed-in user)."""
+    return profile_service.check_username_availability(
+        db,
+        username=username,
+        viewer_id=viewer.id if viewer else None,
+    )
 
 
 @router.get("/search", response_model=ProfileSearchResponse)

@@ -1,8 +1,8 @@
 from __future__ import annotations
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class UserProfileResponse(BaseModel):
@@ -11,6 +11,10 @@ class UserProfileResponse(BaseModel):
     username: str
     bio: str = ""
     aboutMe: str = ""
+    links: list[str] = Field(default_factory=list)
+    gender: str = ""
+    dateOfBirth: date | None = None
+    category: str = ""
     avatarUrl: str = ""
     coverBackgroundUrl: str = ""
     email: str = ""
@@ -21,6 +25,7 @@ class UserProfileResponse(BaseModel):
     isPhoneVerified: bool = False
     isPrivate: bool = False
     isOnline: bool = True
+    postsCount: int = 0
     followingCount: int = 0
     followersCount: str = "0"
     followersCountNum: int = 0
@@ -37,9 +42,30 @@ class UpdateProfileRequest(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9._]+$")
     bio: str | None = Field(default=None, max_length=300)
     aboutMe: str | None = Field(default=None, max_length=2000)
+    links: list[str] | None = Field(default=None, max_length=5)
+    gender: str | None = Field(default=None, max_length=32)
+    dateOfBirth: str | None = Field(default=None, max_length=20)
+    category: str | None = Field(default=None, max_length=64)
     roles: list[str] | None = Field(default=None, max_length=5)
     isPrivate: bool | None = None
     isOnline: bool | None = None
+
+    @field_validator("dateOfBirth")
+    @classmethod
+    def validate_date_of_birth(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if cleaned == "":
+            return ""
+        date.fromisoformat(cleaned)
+        return cleaned
+
+
+class UsernameAvailabilityResponse(BaseModel):
+    username: str
+    available: bool
+    message: str = ""
 
 
 class FollowRelationshipResponse(BaseModel):

@@ -113,7 +113,7 @@ The backend tracks **26 MySQL InnoDB tables** (`utf8mb4_unicode_ci`) organized i
 
 | Table | Purpose & Key Columns |
 |---|---|
-| `users` | Account credentials & profile: `id` (UUID PK), `name`, `username` (unique), `email` (unique), `phone_number` (unique), `password_hash`, `bio`, `about_me`, `avatar_url`, `cover_background_url`, `roles` (JSON, e.g. `["Creator"]`), verification & privacy flags (`is_verified`, `is_email_verified`, `is_phone_verified`, `is_private`, `is_online`, `is_active`), cached counters (`following_count`, `followers_count`, `likes_count`, `live_streams_count`, `total_views`), timestamps. |
+| `users` | Account credentials & profile: `id` (UUID PK), `name`, `username` (unique), `email` (unique), `phone_number` (unique), `password_hash`, `bio`, `about_me`, `links` (JSON), `gender`, `date_of_birth`, `category`, `avatar_url`, `cover_background_url`, `roles` (JSON, e.g. `["Creator"]`), verification & privacy flags (`is_verified`, `is_email_verified`, `is_phone_verified`, `is_private`, `is_online`, `is_active`), cached counters (`following_count`, `followers_count`, `likes_count`, `live_streams_count`, `total_views`), timestamps. |
 | `otp_codes` | Hashed 6-digit OTPs: `id`, `user_id` (FK -> `users.id`), `channel` (`email` \| `phone`), `target`, `purpose` (`login` \| `verify_email` \| `verify_phone` \| `reset_password`), `code_hash`, `attempts`, `max_attempts`, `is_used`, `expires_at`. |
 | `refresh_tokens` | Persistent login sessions: `id` (JTI), `user_id` (FK -> `users.id`), `token_hash` (unique), `device_info`, `is_revoked`, `expires_at`. |
 | `follows` | Directed follower graph (`uq_follow_pair` on `follower_id`, `following_id`): `status` (`requested` \| `following` \| `blocked`), `is_close_friend`, `is_muted`, `requested_at`, `followed_at`. |
@@ -136,9 +136,12 @@ The backend tracks **26 MySQL InnoDB tables** (`utf8mb4_unicode_ci`) organized i
 | Method | Path | Auth | What It Does |
 |---|---|---|---|
 | `GET` | `/api/profiles/me` and `/api/users/me` | Bearer | Returns the signed-in user's full profile (two route aliases to the same handler). |
-| `PATCH` | `/api/profiles/me` | Bearer | Updates name, username, bio, `about_me`, roles, privacy, or online status. |
+| `PATCH` | `/api/profiles/me` | Bearer | Updates name, username, bio, `about_me`, links, gender, `dateOfBirth`, category, roles, privacy, or online status. |
 | `POST` | `/api/profiles/me/avatar` | Bearer | Uploads avatar image (multipart `file`, max `max_image_upload_mb`) to storage & updates `avatar_url`. |
+| `DELETE` | `/api/profiles/me/avatar` | Bearer | Clears `avatar_url` and deletes the stored avatar object/file if present. |
 | `POST` | `/api/profiles/me/cover` | Bearer | Uploads cover image (multipart `file`) to storage & updates `cover_background_url`. |
+| `DELETE` | `/api/profiles/me/cover` | Bearer | Clears `cover_background_url` and deletes the stored cover object/file if present. |
+| `GET` | `/api/profiles/check-username` | Optional | Validates handle syntax and returns `available` status (excluding signed-in user). |
 | `GET` | `/api/profiles/search` | Optional | Searches creators in `users` by `q` (name/username) and `limit`. |
 | `GET` | `/api/profiles/{identifier}` | Optional | Fetches a profile by UUID `id` or `username`. |
 | `GET` | `/api/follows/requests` | Bearer | Lists pending incoming follow requests (for private accounts). |
