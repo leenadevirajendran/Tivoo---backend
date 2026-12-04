@@ -264,14 +264,15 @@ class ProfileService:
 
     def search_profiles(self, db: Session, query_text: str, viewer_id: str | None, limit: int = 20) -> list[UserProfileResponse]:
         term = f"%{query_text.strip()}%"
+        conditions = [
+            User.is_active.is_(True),
+            or_(User.username.ilike(term), User.name.ilike(term)),
+        ]
+        if viewer_id:
+            conditions.append(User.id != viewer_id)
         rows = db.scalars(
             select(User)
-            .where(
-                and_(
-                    User.is_active.is_(True),
-                    or_(User.username.ilike(term), User.name.ilike(term)),
-                )
-            )
+            .where(and_(*conditions))
             .order_by(User.followers_count.desc())
             .limit(limit)
         ).all()
@@ -376,6 +377,51 @@ class ProfileService:
         current_user.followers_count += 1
         db.commit()
         return self._build_relationship_response(db, current_user.id, requester)
+
+    def decline_follow_request(self, db: Session, current_user: User, requester_id: str) -> FollowRelationshipResponse:
+        requester = db.get(User, requester_id)
+        if not requester or not requester.is_active:
+            raise NotFoundError("Requester user not found")
+
+        row = db.scalar(
+            select(Follow).where(
+                and_(
+                    Follow.follower_id == requester.id,
+                    Follow.following_id == current_user.id,
+                    Follow.status == "requested",
+                )
+            )
+        )
+        if not row:
+            raise NotFoundError("No pending follow request from this user")
+
+        db.delete(row)
+        db.commit()
+        return self._build_relationship_response(db, current_user.id, requester)
+
+    def remove_follower(self, db: Session, current_user: User, follower_id: str) -> FollowRelationshipResponse:
+        follower = db.get(User, follower_id)
+        if not follower or not follower.is_active:
+            raise NotFoundError("Follower user not found")
+
+        row = db.scalar(
+            select(Follow).where(
+                and_(
+                    Follow.follower_id == follower.id,
+                    Follow.following_id == current_user.id,
+                    Follow.status == "following",
+                )
+            )
+        )
+        if not row:
+            raise NotFoundError("This user is not following you")
+
+        follower.following_count = max(0, follower.following_count - 1)
+        current_user.followers_count = max(0, current_user.followers_count - 1)
+        db.delete(row)
+        db.commit()
+        db.refresh(follower)
+        return self._build_relationship_response(db, current_user.id, follower)
 
     def list_followers(self, db: Session, target_user_id: str, viewer_id: str | None) -> FollowListResponse:
         target = db.get(User, target_user_id)

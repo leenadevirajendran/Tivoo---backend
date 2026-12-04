@@ -173,6 +173,16 @@ def follow_user(
     return profile_service.follow_user(db, current_user, user_id)
 
 
+@follows_router.delete("/followers/{follower_id}", response_model=FollowRelationshipResponse)
+def remove_follower(
+    follower_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FollowRelationshipResponse:
+    """Remove an existing follower from the authenticated user's followers list."""
+    return profile_service.remove_follower(db, current_user, follower_id)
+
+
 @follows_router.delete("/{user_id}", response_model=FollowRelationshipResponse)
 def unfollow_user(
     user_id: str,
@@ -191,6 +201,16 @@ def accept_follow_request(
 ) -> FollowRelationshipResponse:
     """Accept an incoming follow request."""
     return profile_service.accept_follow_request(db, current_user, requester_id)
+
+
+@follows_router.post("/{requester_id}/decline", response_model=FollowRelationshipResponse)
+def decline_follow_request(
+    requester_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FollowRelationshipResponse:
+    """Decline a pending incoming follow request."""
+    return profile_service.decline_follow_request(db, current_user, requester_id)
 
 
 @follows_router.get("/{user_id}/followers", response_model=FollowListResponse)

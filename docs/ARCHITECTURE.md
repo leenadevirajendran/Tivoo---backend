@@ -142,12 +142,14 @@ The backend tracks **26 MySQL InnoDB tables** (`utf8mb4_unicode_ci`) organized i
 | `POST` | `/api/profiles/me/cover` | Bearer | Uploads cover image (multipart `file`) to storage & updates `cover_background_url`. |
 | `DELETE` | `/api/profiles/me/cover` | Bearer | Clears `cover_background_url` and deletes the stored cover object/file if present. |
 | `GET` | `/api/profiles/check-username` | Optional | Validates handle syntax and returns `available` status (excluding signed-in user). |
-| `GET` | `/api/profiles/search` | Optional | Searches creators in `users` by `q` (name/username) and `limit`. |
+| `GET` | `/api/profiles/search` | Optional | Searches active creators in `users` by `q` (name/username, excluding viewer) and `limit`. |
 | `GET` | `/api/profiles/{identifier}` | Optional | Fetches a profile by UUID `id` or `username`. |
 | `GET` | `/api/follows/requests` | Bearer | Lists pending incoming follow requests (for private accounts). |
 | `POST` | `/api/follows/{user_id}` | Bearer | Follows a user immediately, or creates a `requested` entry if target `is_private`. |
+| `DELETE` | `/api/follows/followers/{follower_id}` | Bearer | Removes an accepted incoming follower from the signed-in user's followers list and decrements counts. |
 | `DELETE` | `/api/follows/{user_id}` | Bearer | Unfollows a user or cancels a pending follow request. |
 | `POST` | `/api/follows/{requester_id}/accept` | Bearer | Accepts a pending incoming follow request. |
+| `POST` | `/api/follows/{requester_id}/decline` | Bearer | Declines and deletes a pending incoming follow request. |
 | `GET` | `/api/follows/{user_id}/followers` | Optional | Lists accepted followers for `user_id`. |
 | `GET` | `/api/follows/{user_id}/following` | Optional | Lists accepted accounts followed by `user_id`. |
 

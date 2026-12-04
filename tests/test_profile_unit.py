@@ -106,3 +106,57 @@ def test_avatar_and_cover_delete_clears_url_and_local_file(
         assert deleted_again.coverBackgroundUrl == ""
     finally:
         get_settings.cache_clear()
+
+
+def test_search_excludes_viewer_and_follow_decline_remove_flows(sqlite_db: Session) -> None:
+    viewer = User(id="u_view", name="Viewer", username="viewer", email="v@example.com")
+    pub = User(
+        id="u_pub",
+        name="Public Creator",
+        username="pub_creator",
+        email="p@example.com",
+        is_private=False,
+        followers_count=20,
+    )
+    priv = User(
+        id="u_priv",
+        name="Private Creator",
+        username="priv_creator",
+        email="pr@example.com",
+        is_private=True,
+        followers_count=5,
+    )
+    sqlite_db.add_all([viewer, pub, priv])
+    sqlite_db.commit()
+
+    # Empty search returns popular profiles excluding viewer
+    suggested = profile_service.search_profiles(sqlite_db, query_text="", viewer_id=viewer.id)
+    assert [u.id for u in suggested] == ["u_pub", "u_priv"]
+
+    # Public follow is instant and increments counts
+    rel_pub = profile_service.follow_user(sqlite_db, viewer, pub.id)
+    assert rel_pub.status == "following"
+    assert viewer.following_count == 1
+    assert pub.followers_count == 21
+
+    # Private follow is requested, then declined
+    rel_priv = profile_service.follow_user(sqlite_db, viewer, priv.id)
+    assert rel_priv.status == "requested"
+    pending = profile_service.list_pending_requests(sqlite_db, priv)
+    assert [p.userId for p in pending.items] == [viewer.id]
+
+    declined = profile_service.decline_follow_request(sqlite_db, priv, viewer.id)
+    assert declined.status == "notFollowing"
+    assert profile_service.list_pending_requests(sqlite_db, priv).total == 0
+
+    # Re-request -> accept -> remove follower decrements counts
+    profile_service.follow_user(sqlite_db, viewer, priv.id)
+    accepted = profile_service.accept_follow_request(sqlite_db, priv, viewer.id)
+    assert accepted.theyFollowMe is True
+    assert priv.followers_count == 6
+    assert viewer.following_count == 2
+
+    removed = profile_service.remove_follower(sqlite_db, priv, viewer.id)
+    assert removed.theyFollowMe is False
+    assert priv.followers_count == 5
+    assert viewer.following_count == 1
