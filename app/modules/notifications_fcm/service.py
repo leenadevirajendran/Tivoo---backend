@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.exceptions import NotFoundError
 from app.core.security import utc_now
 from app.models.user import Follow, User
+from app.models.video import Video
 from app.modules.notifications_fcm.fcm_client import fcm_client
 from app.modules.notifications_fcm.models import DevicePushToken, PushNotification
 from app.modules.notifications_fcm.schemas import (
@@ -21,15 +22,29 @@ class NotificationService:
     """Persistent notification inbox + real Firebase Cloud Messaging HTTP v1 dispatcher."""
 
     @staticmethod
-    def _serialize(row: PushNotification) -> NotificationResponse:
+    def _serialize(row: PushNotification, actor: User | None = None) -> NotificationResponse:
+        payload = {str(k): str(v) for k, v in (row.data_payload or {}).items()}
+        actor_name = actor.name if actor else payload.get("actorName", "")
+        actor_username = actor.username if actor else payload.get("actorUsername", "")
+        actor_avatar = actor.avatar_url if actor else payload.get("actorAvatar", "")
+        if actor_name:
+            payload.setdefault("actorName", actor_name)
+        if actor_username:
+            payload.setdefault("actorUsername", actor_username)
+        if actor_avatar:
+            payload.setdefault("actorAvatar", actor_avatar)
+
         return NotificationResponse(
             id=row.id,
             userId=row.user_id,
             actorId=row.actor_id,
+            actorName=actor_name,
+            actorUsername=actor_username,
+            actorAvatar=actor_avatar,
             notificationType=row.notification_type,
             title=row.title,
             body=row.body,
-            data=row.data_payload or {},
+            data=payload,
             fcmStatus=row.fcm_status,
             fcmError=row.fcm_error,
             isRead=row.is_read,
@@ -126,8 +141,17 @@ class NotificationService:
                 .limit(page_size)
             ).all()
         )
+        actor_ids = list({r.actor_id for r in rows if r.actor_id})
+        actors_map: dict[str, User] = {}
+        if actor_ids:
+            actors = db.scalars(select(User).where(User.id.in_(actor_ids))).all()
+            actors_map = {u.id: u for u in actors}
+
         return NotificationListResponse(
-            notifications=[self._serialize(row) for row in rows],
+            notifications=[
+                self._serialize(row, actor=actors_map.get(row.actor_id) if row.actor_id else None)
+                for row in rows
+            ],
             unreadCount=unread_count,
             total=total,
             page=page,
@@ -186,8 +210,14 @@ class NotificationService:
         data: dict[str, str] | None = None,
         actor_id: str | None = None,
     ) -> NotificationResponse:
+        actor = db.get(User, actor_id) if actor_id else None
         payload_data = {str(k): str(v) for k, v in (data or {}).items()}
         payload_data.setdefault("type", notification_type)
+        if actor:
+            payload_data.setdefault("actorName", actor.name)
+            payload_data.setdefault("actorUsername", actor.username)
+            if actor.avatar_url:
+                payload_data.setdefault("actorAvatar", actor.avatar_url)
 
         tokens = list(
             db.scalars(
@@ -227,13 +257,114 @@ class NotificationService:
         db.commit()
         db.refresh(record)
 
-        serialized = self._serialize(record)
+        serialized = self._serialize(record, actor=actor)
         realtime_hub.send_to_user_sync(
             recipient_id,
             "notification",
             serialized.model_dump(mode="json"),
         )
         return serialized
+
+    def notify_new_follower(
+        self,
+        db: Session,
+        follower: User,
+        recipient_id: str,
+    ) -> None:
+        if recipient_id == follower.id:
+            return
+        self.dispatch_notification(
+            db=db,
+            recipient_id=recipient_id,
+            notification_type="new_follower",
+            title="started following you",
+            body=f"@{follower.username} is now following you",
+            data={"userId": follower.id, "username": follower.username},
+            actor_id=follower.id,
+        )
+
+    def notify_follow_request(
+        self,
+        db: Session,
+        requester: User,
+        recipient_id: str,
+    ) -> None:
+        if recipient_id == requester.id:
+            return
+        self.dispatch_notification(
+            db=db,
+            recipient_id=recipient_id,
+            notification_type="follow_request",
+            title="requested to follow you",
+            body=f"@{requester.username} wants to follow your private account",
+            data={
+                "requesterId": requester.id,
+                "userId": requester.id,
+                "username": requester.username,
+            },
+            actor_id=requester.id,
+        )
+
+    def notify_follow_request_accepted(
+        self,
+        db: Session,
+        accepter: User,
+        requester_id: str,
+    ) -> None:
+        if requester_id == accepter.id:
+            return
+        self.dispatch_notification(
+            db=db,
+            recipient_id=requester_id,
+            notification_type="follow_request_accepted",
+            title="accepted your follow request",
+            body=f"You can now see posts from @{accepter.username}",
+            data={"userId": accepter.id, "username": accepter.username},
+            actor_id=accepter.id,
+        )
+
+    def notify_video_liked(
+        self,
+        db: Session,
+        liker: User,
+        video: Video,
+    ) -> None:
+        if video.author_id == liker.id:
+            return
+        self.dispatch_notification(
+            db=db,
+            recipient_id=video.author_id,
+            notification_type="video_like",
+            title="liked your post",
+            body=(video.caption[:140] if video.caption else f"@{liker.username} liked your video"),
+            data={"videoId": video.id, "userId": liker.id},
+            actor_id=liker.id,
+        )
+
+    def notify_video_commented(
+        self,
+        db: Session,
+        commenter: User,
+        video: Video,
+        comment_text: str,
+        comment_id: str,
+    ) -> None:
+        if video.author_id == commenter.id:
+            return
+        preview = comment_text.strip()[:160] or f"@{commenter.username} commented on your post"
+        self.dispatch_notification(
+            db=db,
+            recipient_id=video.author_id,
+            notification_type="video_comment",
+            title="commented on your post",
+            body=preview,
+            data={
+                "videoId": video.id,
+                "commentId": comment_id,
+                "userId": commenter.id,
+            },
+            actor_id=commenter.id,
+        )
 
     def notify_followers_live_started(
         self,

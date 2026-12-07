@@ -28,6 +28,9 @@ class NotificationResponse(BaseModel):
     id: str
     userId: str
     actorId: str | None = None
+    actorName: str = ""
+    actorUsername: str = ""
+    actorAvatar: str = ""
     notificationType: str
     title: str
     body: str

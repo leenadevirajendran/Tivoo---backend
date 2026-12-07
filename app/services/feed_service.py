@@ -13,6 +13,7 @@ from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
 from app.core.security import utc_now
 from app.models.user import Follow, User
 from app.models.video import CommentLike, Video, VideoComment, VideoLike
+from app.modules.notifications_fcm.service import notification_service
 from app.schemas.video import (
     CommentCreateRequest,
     CommentListResponse,
@@ -236,7 +237,12 @@ class FeedService:
             raise ForbiddenError("This video is private")
 
         liked_ids, followed_ids = self._load_viewer_context(db, viewer, [video.id])
-        score = self._compute_algorithm_score(video, video.author_id in followed_ids)
+        is_owner = bool(viewer and viewer.id == video.author_id)
+        is_follower = video.author_id in followed_ids
+        if video.author and video.author.is_private and not is_owner and not is_follower:
+            raise ForbiddenError("This account is private")
+
+        score = self._compute_algorithm_score(video, is_follower)
         return self._serialize_video(video, liked_ids, followed_ids, score=score)
 
     def get_feed(
@@ -265,8 +271,19 @@ class FeedService:
         conditions = []
 
         if author_id:
+            target_author = db.get(User, author_id)
+            is_owner = bool(viewer and viewer.id == author_id)
+            if target_author and target_author.is_private and not is_owner and author_id not in followed_set:
+                return FeedListResponse(
+                    videos=[],
+                    feedType=feed_type,
+                    page=page,
+                    pageSize=page_size,
+                    total=0,
+                    hasMore=False,
+                )
             conditions.append(Video.author_id == author_id)
-            if not viewer or viewer.id != author_id:
+            if not is_owner:
                 allowed = ["Public"] + (["Followers Only"] if author_id in followed_set else [])
                 conditions.append(Video.audience.in_(allowed))
         elif feed_type == "following":
@@ -282,18 +299,24 @@ class FeedService:
             conditions.append(Video.author_id.in_(followed_set))
             conditions.append(Video.audience.in_(["Public", "Followers Only"]))
         else:
+            public_author_filter = Video.author.has(User.is_private.is_(False))
             if viewer and followed_set:
                 conditions.append(
                     or_(
-                        Video.audience == "Public",
+                        and_(Video.audience == "Public", public_author_filter),
                         Video.author_id == viewer.id,
-                        and_(Video.audience == "Followers Only", Video.author_id.in_(followed_set)),
+                        Video.author_id.in_(followed_set),
                     )
                 )
             elif viewer:
-                conditions.append(or_(Video.audience == "Public", Video.author_id == viewer.id))
+                conditions.append(
+                    or_(
+                        and_(Video.audience == "Public", public_author_filter),
+                        Video.author_id == viewer.id,
+                    )
+                )
             else:
-                conditions.append(Video.audience == "Public")
+                conditions.append(and_(Video.audience == "Public", public_author_filter))
 
         if category and category.strip().lower() not in ("all", "trending"):
             conditions.append(Video.category == category.strip())
@@ -373,6 +396,8 @@ class FeedService:
             is_liked = True
 
         db.commit()
+        if is_liked:
+            notification_service.notify_video_liked(db, viewer, video)
         return LikeToggleResponse(videoId=video.id, isLiked=is_liked, likesCount=video.likes_count)
 
     def record_view(self, db: Session, video_id: str) -> dict[str, int | str]:
@@ -457,6 +482,7 @@ class FeedService:
         video.comments_count += 1
         db.commit()
         db.refresh(comment)
+        notification_service.notify_video_commented(db, viewer, video, comment.text, comment.id)
 
         return CommentResponse(
             id=comment.id,

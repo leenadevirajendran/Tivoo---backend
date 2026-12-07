@@ -13,6 +13,7 @@ from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, 
 from app.core.security import utc_now
 from app.models.user import Follow, User
 from app.models.video import Video
+from app.modules.notifications_fcm.service import notification_service
 from app.schemas.profile import (
     FollowListResponse,
     FollowRelationshipResponse,
@@ -75,6 +76,47 @@ class ProfileService:
             return ("mutual" if they_follow_me else "following"), they_follow_me, outgoing
         return "notFollowing", they_follow_me, outgoing
 
+    def _compute_follow_counts(self, db: Session, user_id: str) -> tuple[int, int]:
+        """Calculate authoritative (followers_count, following_count) from follows (status='following')."""
+        followers_count = int(
+            db.scalar(
+                select(func.count(Follow.id)).where(
+                    and_(Follow.following_id == user_id, Follow.status == "following")
+                )
+            )
+            or 0
+        )
+        following_count = int(
+            db.scalar(
+                select(func.count(Follow.id)).where(
+                    and_(Follow.follower_id == user_id, Follow.status == "following")
+                )
+            )
+            or 0
+        )
+        return followers_count, following_count
+
+    def _compute_follower_counts_bulk(self, db: Session, user_ids: list[str]) -> dict[str, int]:
+        if not user_ids:
+            return {}
+        rows = db.execute(
+            select(Follow.following_id, func.count(Follow.id))
+            .where(and_(Follow.following_id.in_(user_ids), Follow.status == "following"))
+            .group_by(Follow.following_id)
+        ).all()
+        return {uid: int(cnt or 0) for uid, cnt in rows}
+
+    def _sync_follow_counts(self, db: Session, *users: User) -> None:
+        """Reconcile stored counters on User rows against follows (status='following')."""
+        seen: set[str] = set()
+        for user in users:
+            if not user or user.id in seen:
+                continue
+            seen.add(user.id)
+            followers_count, following_count = self._compute_follow_counts(db, user.id)
+            user.followers_count = followers_count
+            user.following_count = following_count
+
     def serialize_profile(
         self,
         db: Session,
@@ -85,6 +127,7 @@ class ProfileService:
         follow_status, _, _ = self.resolve_follow_status(db, viewer_id, user.id)
         is_owner = viewer_id == user.id or include_private_contact
         posts_count = db.scalar(select(func.count(Video.id)).where(Video.author_id == user.id)) or 0
+        followers_count, following_count = self._compute_follow_counts(db, user.id)
         return UserProfileResponse(
             id=user.id,
             name=user.name,
@@ -106,9 +149,9 @@ class ProfileService:
             isPrivate=user.is_private,
             isOnline=user.is_online,
             postsCount=int(posts_count),
-            followingCount=user.following_count,
-            followersCount=format_compact_count(user.followers_count),
-            followersCountNum=user.followers_count,
+            followingCount=following_count,
+            followersCount=format_compact_count(followers_count),
+            followersCountNum=followers_count,
             likesCount=format_compact_count(user.likes_count),
             likesCountNum=user.likes_count,
             liveStreamsCount=user.live_streams_count,
@@ -312,6 +355,7 @@ class ProfileService:
                 return self._build_relationship_response(db, current_user.id, target)
 
         new_status = "requested" if target.is_private else "following"
+        prior_status = row.status if row else None
         if row is None:
             row = Follow(
                 follower_id=current_user.id,
@@ -326,12 +370,17 @@ class ProfileService:
             row.requested_at = now if new_status == "requested" else None
             row.followed_at = now if new_status == "following" else None
 
-        if new_status == "following":
-            current_user.following_count += 1
-            target.followers_count += 1
-
+        db.flush()
+        self._sync_follow_counts(db, current_user, target)
         db.commit()
         db.refresh(target)
+
+        if prior_status != new_status:
+            if new_status == "following":
+                notification_service.notify_new_follower(db, current_user, target.id)
+            elif new_status == "requested":
+                notification_service.notify_follow_request(db, current_user, target.id)
+
         return self._build_relationship_response(db, current_user.id, target)
 
     def unfollow_user(self, db: Session, current_user: User, target_user_id: str) -> FollowRelationshipResponse:
@@ -345,10 +394,9 @@ class ProfileService:
             )
         )
         if row:
-            if row.status == "following":
-                current_user.following_count = max(0, current_user.following_count - 1)
-                target.followers_count = max(0, target.followers_count - 1)
             db.delete(row)
+            db.flush()
+            self._sync_follow_counts(db, current_user, target)
             db.commit()
             db.refresh(target)
 
@@ -373,9 +421,10 @@ class ProfileService:
 
         row.status = "following"
         row.followed_at = utc_now()
-        requester.following_count += 1
-        current_user.followers_count += 1
+        db.flush()
+        self._sync_follow_counts(db, requester, current_user)
         db.commit()
+        notification_service.notify_follow_request_accepted(db, current_user, requester.id)
         return self._build_relationship_response(db, current_user.id, requester)
 
     def decline_follow_request(self, db: Session, current_user: User, requester_id: str) -> FollowRelationshipResponse:
@@ -416,9 +465,9 @@ class ProfileService:
         if not row:
             raise NotFoundError("This user is not following you")
 
-        follower.following_count = max(0, follower.following_count - 1)
-        current_user.followers_count = max(0, current_user.followers_count - 1)
         db.delete(row)
+        db.flush()
+        self._sync_follow_counts(db, follower, current_user)
         db.commit()
         db.refresh(follower)
         return self._build_relationship_response(db, current_user.id, follower)
@@ -469,6 +518,7 @@ class ProfileService:
         ).all()
         user_ids = [r.follower_id for r in rows]
         users_by_id = self._load_users_map(db, user_ids)
+        follower_counts = self._compute_follower_counts_bulk(db, user_ids)
         items = [
             FollowRelationshipResponse(
                 userId=users_by_id[uid].id,
@@ -478,7 +528,7 @@ class ProfileService:
                 status="requested",
                 theyFollowMe=False,
                 isMutual=False,
-                followerCount=users_by_id[uid].followers_count,
+                followerCount=follower_counts.get(uid, 0),
                 requestedAt=next((r.requested_at for r in rows if r.follower_id == uid), None),
             )
             for uid in user_ids
@@ -499,6 +549,7 @@ class ProfileService:
         target: User,
     ) -> FollowRelationshipResponse:
         status_str, they_follow_me, outgoing = self.resolve_follow_status(db, viewer_id, target.id)
+        target_followers_count, _ = self._compute_follow_counts(db, target.id)
         return FollowRelationshipResponse(
             userId=target.id,
             userName=target.username,
@@ -507,7 +558,7 @@ class ProfileService:
             status=status_str,  # type: ignore[arg-type]
             theyFollowMe=they_follow_me,
             isMutual=status_str == "mutual",
-            followerCount=target.followers_count,
+            followerCount=target_followers_count,
             isCloseFriend=outgoing.is_close_friend if outgoing else False,
             isMuted=outgoing.is_muted if outgoing else False,
             requestedAt=outgoing.requested_at if outgoing else None,
