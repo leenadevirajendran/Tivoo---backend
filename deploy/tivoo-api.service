@@ -1,0 +1,16 @@
+[Unit]
+Description=Tivoo FastAPI Creator Backend
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/tivoo-backend
+EnvironmentFile=/opt/tivoo-backend/.env
+ExecStart=/opt/tivoo-backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips=*
+Restart=always
+RestartSec=5
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
