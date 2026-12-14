@@ -45,6 +45,12 @@ This installs `mysql-server`, dumps your existing Hostinger database, imports ev
 
 > **Failover note:** With local `127.0.0.1` MySQL on the VPS, port `3306` stays closed to the internet for security, which also means Render (`tivoo-backend.onrender.com`) cannot read/write your VPS database if the VPS goes down. Keep external Hostinger MySQL if you later want multi-server failover.
 
+### Optional: Private phpMyAdmin Web UI Behind Nginx
+```bash
+cd /opt/tivoo-backend && git pull origin main && bash deploy/setup_phpmyadmin.sh
+```
+This installs `php-fpm` + `phpmyadmin` without Apache, mounts it on a random private path, and adds HTTP Basic Auth so automated bots cannot reach `/phpmyadmin`.
+
 ---
 
 ## Option B — Docker Compose (Docker Manager)
