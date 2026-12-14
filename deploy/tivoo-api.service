@@ -1,6 +1,7 @@
 [Unit]
 Description=Tivoo FastAPI Creator Backend
-After=network.target
+After=network.target mysql.service
+Wants=mysql.service
 
 [Service]
 Type=simple

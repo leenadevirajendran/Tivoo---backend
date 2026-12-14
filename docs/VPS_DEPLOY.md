@@ -33,6 +33,20 @@ cd /opt/tivoo-backend && git pull origin main && .venv/bin/pip install -r requir
 
 ---
 
+## Option A2 — Move MySQL onto the Ubuntu VPS (`127.0.0.1:3306`)
+
+If you prefer running MySQL directly on the VPS instead of external Hostinger MySQL hosting:
+
+```bash
+cd /opt/tivoo-backend && git pull origin main && bash deploy/migrate_to_local_mysql.sh
+```
+
+This installs `mysql-server`, dumps your existing Hostinger database, imports every table and row into local database `tivoo` with a dedicated `tivoo_app` user, verifies 100% row-count parity, updates `.env`, and restarts `tivoo-api`.
+
+> **Failover note:** With local `127.0.0.1` MySQL on the VPS, port `3306` stays closed to the internet for security, which also means Render (`tivoo-backend.onrender.com`) cannot read/write your VPS database if the VPS goes down. Keep external Hostinger MySQL if you later want multi-server failover.
+
+---
+
 ## Option B — Docker Compose (Docker Manager)
 
 ```bash
