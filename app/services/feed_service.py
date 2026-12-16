@@ -5,7 +5,7 @@ import tempfile
 import uuid
 
 from fastapi import UploadFile
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
@@ -52,8 +52,16 @@ class FeedService:
         liked_video_ids: set[str],
         followed_author_ids: set[str],
         score: float = 0.0,
+        like_counts: dict[str, int] | None = None,
+        comment_counts: dict[str, int] | None = None,
     ) -> VideoPostResponse:
         author = video.author
+        likes_val = like_counts.get(video.id, video.likes_count) if like_counts is not None else video.likes_count
+        comments_val = (
+            comment_counts.get(video.id, video.comments_count)
+            if comment_counts is not None
+            else video.comments_count
+        )
         return VideoPostResponse(
             id=video.id,
             authorId=video.author_id,
@@ -81,14 +89,34 @@ class FeedService:
             storageBackend=video.storage_backend,
             transcodingStatus=video.transcoding_status,
             transcodingError=video.transcoding_error,
-            likes=video.likes_count,
+            likes=likes_val,
             views=video.views_count,
-            commentsCount=video.comments_count,
+            commentsCount=comments_val,
             sharesCount=video.shares_count,
             isLiked=video.id in liked_video_ids,
             isFollowingAuthor=video.author_id in followed_author_ids,
             algorithmScore=score,
             createdAt=video.created_at,
+        )
+
+    def _load_engagement_counts(
+        self, db: Session, video_ids: list[str]
+    ) -> tuple[dict[str, int], dict[str, int]]:
+        if not video_ids:
+            return {}, {}
+        like_rows = db.execute(
+            select(VideoLike.video_id, func.count(VideoLike.id))
+            .where(VideoLike.video_id.in_(video_ids))
+            .group_by(VideoLike.video_id)
+        ).all()
+        comment_rows = db.execute(
+            select(VideoComment.video_id, func.count(VideoComment.id))
+            .where(VideoComment.video_id.in_(video_ids))
+            .group_by(VideoComment.video_id)
+        ).all()
+        return (
+            {vid: int(cnt) for vid, cnt in like_rows},
+            {vid: int(cnt) for vid, cnt in comment_rows},
         )
 
     def _load_viewer_context(
@@ -237,13 +265,21 @@ class FeedService:
             raise ForbiddenError("This video is private")
 
         liked_ids, followed_ids = self._load_viewer_context(db, viewer, [video.id])
+        like_counts, comment_counts = self._load_engagement_counts(db, [video.id])
         is_owner = bool(viewer and viewer.id == video.author_id)
         is_follower = video.author_id in followed_ids
         if video.author and video.author.is_private and not is_owner and not is_follower:
             raise ForbiddenError("This account is private")
 
         score = self._compute_algorithm_score(video, is_follower)
-        return self._serialize_video(video, liked_ids, followed_ids, score=score)
+        return self._serialize_video(
+            video,
+            liked_ids,
+            followed_ids,
+            score=score,
+            like_counts=like_counts,
+            comment_counts=comment_counts,
+        )
 
     def get_feed(
         self,
@@ -355,9 +391,17 @@ class FeedService:
 
         page_ids = [vid.id for _, vid in page_slice]
         liked_ids, _ = self._load_viewer_context(db, viewer, page_ids)
+        like_counts, comment_counts = self._load_engagement_counts(db, page_ids)
 
         serialized = [
-            self._serialize_video(vid, liked_ids, followed_set, score=score)
+            self._serialize_video(
+                vid,
+                liked_ids,
+                followed_set,
+                score=score,
+                like_counts=like_counts,
+                comment_counts=comment_counts,
+            )
             for score, vid in page_slice
         ]
 
@@ -384,16 +428,22 @@ class FeedService:
 
         if existing:
             db.delete(existing)
-            video.likes_count = max(0, video.likes_count - 1)
-            if author:
-                author.likes_count = max(0, author.likes_count - 1)
             is_liked = False
         else:
             db.add(VideoLike(video_id=video.id, user_id=viewer.id))
-            video.likes_count += 1
-            if author:
-                author.likes_count += 1
             is_liked = True
+
+        db.flush()
+        actual_likes = int(
+            db.scalar(select(func.count(VideoLike.id)).where(VideoLike.video_id == video.id)) or 0
+        )
+        video.likes_count = actual_likes
+        if author:
+            author_total = int(
+                db.scalar(select(func.coalesce(func.sum(Video.likes_count), 0)).where(Video.author_id == author.id))
+                or 0
+            )
+            author.likes_count = author_total
 
         db.commit()
         if is_liked:
