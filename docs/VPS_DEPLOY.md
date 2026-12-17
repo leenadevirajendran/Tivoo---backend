@@ -1,8 +1,6 @@
 # Deploying Tivoo Backend to Hostinger VPS (`72.62.66.99`)
 
-The Flutter app uses **Hostinger VPS (`http://72.62.66.99`) as the primary backend** and automatically fails over to **Render (`https://tivoo-backend.onrender.com`) as the secondary backend** whenever the VPS is unreachable.
-
-Both servers must connect to the **same Hostinger MySQL database** so user accounts, wallets, follows, notifications, and live rooms remain consistent during failover.
+The VPS (`http://72.62.66.99`) is the **only** backend. It runs the API, MySQL (`127.0.0.1:3306`) and media storage. There is no failover server.
 
 ---
 
@@ -13,12 +11,12 @@ Both servers must connect to the **same Hostinger MySQL database** so user accou
    ```bash
    curl -fsSL https://raw.githubusercontent.com/leenadevirajendran/Tivoo---backend/main/deploy/setup_vps.sh | bash
    ```
-3. Edit `/opt/tivoo-backend/.env` (`nano /opt/tivoo-backend/.env`) and copy the same production secrets already used on Render:
+3. Edit `/opt/tivoo-backend/.env` (`nano /opt/tivoo-backend/.env`) and set the production values:
    - `PUBLIC_BASE_URL=http://72.62.66.99`
    - `API_PORT=8000`
-   - `DB_HOST`, `DB_PORT=3306`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (Hostinger MySQL — same DB as Render!)
-   - `JWT_SECRET_KEY` (must match Render so tokens stay valid across failover)
-   - `BREVO_API_KEY`, `MAIL_SENDER`, `LIVEKIT_*` / `FCM_*` (if configured on Render)
+   - `DB_HOST`, `DB_PORT=3306`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` (`127.0.0.1` after Option A2)
+   - `JWT_SECRET_KEY` (keep it unchanged, or every user is signed out)
+   - `BREVO_API_KEY`, `MAIL_SENDER`, `LIVEKIT_*` / `FCM_*` (if used)
 4. Restart and verify:
    ```bash
    systemctl restart tivoo-api
@@ -43,7 +41,7 @@ cd /opt/tivoo-backend && git pull origin main && bash deploy/migrate_to_local_my
 
 This installs `mysql-server`, dumps your existing Hostinger database, imports every table and row into local database `tivoo` with a dedicated `tivoo_app` user, verifies 100% row-count parity, updates `.env`, and restarts `tivoo-api`.
 
-> **Failover note:** With local `127.0.0.1` MySQL on the VPS, port `3306` stays closed to the internet for security, which also means Render (`tivoo-backend.onrender.com`) cannot read/write your VPS database if the VPS goes down. Keep external Hostinger MySQL if you later want multi-server failover.
+> Port `3306` stays closed to the internet. Nothing outside the VPS can reach the database, so back it up regularly (`mysqldump`).
 
 ### Optional: Private phpMyAdmin Web UI Behind Nginx
 ```bash
@@ -59,7 +57,7 @@ This installs `php-fpm` + `phpmyadmin` without Apache, mounts it on a random pri
 git clone https://github.com/leenadevirajendran/Tivoo---backend.git /opt/tivoo-backend
 cd /opt/tivoo-backend
 cp .env.example .env
-# Edit .env with Hostinger MySQL & Render matching JWT_SECRET_KEY + PUBLIC_BASE_URL=http://72.62.66.99
+# Edit .env: database, JWT_SECRET_KEY and PUBLIC_BASE_URL=http://72.62.66.99
 docker compose up -d --build
 curl http://72.62.66.99/api/health
 ```

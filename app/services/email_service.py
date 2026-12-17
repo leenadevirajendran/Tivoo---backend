@@ -166,7 +166,7 @@ class EmailService:
             except smtplib.SMTPAuthenticationError as exc:
                 print(f"[Warning] Gmail SMTP authentication failed: {exc}", flush=True)
             except (smtplib.SMTPException, OSError) as exc:
-                # Render free tier blocks outbound SMTP ports 25, 465, 587
+                # Some hosts block outbound SMTP ports 25, 465, 587
                 print(f"[Warning] Outbound SMTP port blocked or unreachable ({exc}). Cloud host requires HTTPS API.", flush=True)
 
         # 4. Fallback: Log OTP to server logs so verification is NEVER blocked
@@ -178,7 +178,7 @@ class EmailService:
             f"OTP CODE:  >>> {otp_code} <<<\n"
             f"Expires:   {settings.otp_expire_minutes} minutes\n"
             f"Note: To deliver directly to inboxes on cloud free tier without SMTP blocks,\n"
-            f"add RESEND_API_KEY or BREVO_API_KEY in Render Environment Variables.\n"
+            f"add RESEND_API_KEY or BREVO_API_KEY to backend/.env.\n"
             f"{'='*64}\n",
             flush=True,
         )
