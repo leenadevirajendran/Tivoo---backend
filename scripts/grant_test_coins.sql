@@ -7,7 +7,7 @@
 -- How to run: Open Hostinger phpMyAdmin -> select your `tivoo` database -> SQL tab ->
 -- replace the email below if needed -> paste and run.
 
-SET @target_email = 'heartisticc.creation@gmail.com';
+SET @target_email = 'heartisticc.creationz@gmail.com';
 SET @grant_coins = 5000;
 SET @idempotency_key = CONCAT('admin_grant_', UUID());
 
