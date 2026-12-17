@@ -21,6 +21,7 @@ from app.schemas.profile import (
     UsernameAvailabilityResponse,
     UserProfileResponse,
 )
+from app.services.settings_service import settings_service
 from app.services.storage_service import storage_service
 from app.utils.helpers import format_compact_count, normalize_username
 
@@ -106,7 +107,7 @@ class ProfileService:
         ).all()
         return {uid: int(cnt or 0) for uid, cnt in rows}
 
-    def _sync_follow_counts(self, db: Session, *users: User) -> None:
+    def sync_follow_counts(self, db: Session, *users: User) -> None:
         """Reconcile stored counters on User rows against follows (status='following')."""
         seen: set[str] = set()
         for user in users:
@@ -147,7 +148,8 @@ class ProfileService:
             isEmailVerified=user.is_email_verified,
             isPhoneVerified=user.is_phone_verified,
             isPrivate=user.is_private,
-            isOnline=user.is_online,
+            isOnline=user.is_online
+            and (is_owner or settings_service.get_preferences(db, user.id).showActivityStatus),
             postsCount=int(posts_count),
             followingCount=following_count,
             followersCount=format_compact_count(followers_count),
@@ -190,7 +192,9 @@ class ProfileService:
             message="Username is available",
         )
 
-    def get_profile_by_id_or_username(self, db: Session, identifier: str) -> User:
+    def get_profile_by_id_or_username(
+        self, db: Session, identifier: str, viewer_id: str | None = None
+    ) -> User:
         user = db.scalar(
             select(User).where(
                 or_(User.id == identifier, User.username == normalize_username(identifier))
@@ -198,7 +202,88 @@ class ProfileService:
         )
         if not user or not user.is_active:
             raise NotFoundError("User profile not found")
+        if viewer_id and self._has_blocked(db, user.id, viewer_id):
+            raise NotFoundError("User profile not found")
         return user
+
+    def _has_blocked(self, db: Session, blocker_id: str, blocked_id: str) -> bool:
+        return (
+            db.scalar(
+                select(Follow.id).where(
+                    and_(
+                        Follow.follower_id == blocker_id,
+                        Follow.following_id == blocked_id,
+                        Follow.status == "blocked",
+                    )
+                )
+            )
+            is not None
+        )
+
+    def block_user(self, db: Session, current_user: User, target_user_id: str) -> FollowRelationshipResponse:
+        """Block a user: both follows end and neither side sees or contacts the other."""
+        if current_user.id == target_user_id:
+            raise BadRequestError("You cannot block yourself")
+        target = db.get(User, target_user_id)
+        if not target:
+            raise NotFoundError("Target user not found")
+
+        rows = {
+            row.follower_id: row
+            for row in db.scalars(
+                select(Follow).where(
+                    or_(
+                        and_(Follow.follower_id == current_user.id, Follow.following_id == target.id),
+                        and_(Follow.follower_id == target.id, Follow.following_id == current_user.id),
+                    )
+                )
+            ).all()
+        }
+        mine = rows.get(current_user.id)
+        if mine is None:
+            mine = Follow(follower_id=current_user.id, following_id=target.id)
+            db.add(mine)
+        mine.status = "blocked"
+        mine.requested_at = None
+        mine.followed_at = None
+        theirs = rows.get(target.id)
+        if theirs is not None and theirs.status != "blocked":
+            db.delete(theirs)
+
+        db.flush()
+        self.sync_follow_counts(db, current_user, target)
+        db.commit()
+        return self._build_relationship_response(db, current_user.id, target)
+
+    def unblock_user(self, db: Session, current_user: User, target_user_id: str) -> FollowRelationshipResponse:
+        target = db.get(User, target_user_id)
+        if not target:
+            raise NotFoundError("Target user not found")
+        row = db.scalar(
+            select(Follow).where(
+                and_(
+                    Follow.follower_id == current_user.id,
+                    Follow.following_id == target.id,
+                    Follow.status == "blocked",
+                )
+            )
+        )
+        if row:
+            db.delete(row)
+            db.commit()
+        return self._build_relationship_response(db, current_user.id, target)
+
+    def list_blocked(self, db: Session, current_user: User) -> FollowListResponse:
+        ids = db.scalars(
+            select(Follow.following_id)
+            .where(and_(Follow.follower_id == current_user.id, Follow.status == "blocked"))
+            .order_by(Follow.created_at.desc())
+        ).all()
+        users = self._load_users_map(db, list(ids))
+        items = [
+            self._build_relationship_response(db, current_user.id, users[uid]) for uid in ids if uid in users
+        ]
+        return FollowListResponse(items=items, total=len(items))
 
     def update_profile(self, db: Session, user: User, payload: UpdateProfileRequest) -> UserProfileResponse:
         if payload.username is not None:
@@ -312,7 +397,8 @@ class ProfileService:
             or_(User.username.ilike(term), User.name.ilike(term)),
         ]
         if viewer_id:
-            conditions.append(User.id != viewer_id)
+            hidden = settings_service.blocked_ids(db, viewer_id) | {viewer_id}
+            conditions.append(User.id.not_in(hidden))
         rows = db.scalars(
             select(User)
             .where(and_(*conditions))
@@ -371,7 +457,7 @@ class ProfileService:
             row.followed_at = now if new_status == "following" else None
 
         db.flush()
-        self._sync_follow_counts(db, current_user, target)
+        self.sync_follow_counts(db, current_user, target)
         db.commit()
         db.refresh(target)
 
@@ -393,10 +479,10 @@ class ProfileService:
                 and_(Follow.follower_id == current_user.id, Follow.following_id == target.id)
             )
         )
-        if row:
+        if row and row.status != "blocked":
             db.delete(row)
             db.flush()
-            self._sync_follow_counts(db, current_user, target)
+            self.sync_follow_counts(db, current_user, target)
             db.commit()
             db.refresh(target)
 
@@ -422,7 +508,7 @@ class ProfileService:
         row.status = "following"
         row.followed_at = utc_now()
         db.flush()
-        self._sync_follow_counts(db, requester, current_user)
+        self.sync_follow_counts(db, requester, current_user)
         db.commit()
         notification_service.notify_follow_request_accepted(db, current_user, requester.id)
         return self._build_relationship_response(db, current_user.id, requester)
@@ -467,7 +553,7 @@ class ProfileService:
 
         db.delete(row)
         db.flush()
-        self._sync_follow_counts(db, follower, current_user)
+        self.sync_follow_counts(db, follower, current_user)
         db.commit()
         db.refresh(follower)
         return self._build_relationship_response(db, current_user.id, follower)

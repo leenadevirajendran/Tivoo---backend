@@ -20,6 +20,7 @@ from app.modules.chat_realtime.schemas import (
 from app.modules.live_gateway.models import LiveRoom
 from app.modules.notifications_fcm.service import notification_service
 from app.realtime.connection_manager import realtime_hub
+from app.services.settings_service import settings_service
 
 
 class ChatRealtimeService:
@@ -73,6 +74,11 @@ class ChatRealtimeService:
             raise NotFoundError("Active live room not found")
         if not room.allow_chat:
             raise ForbiddenError("Chat is disabled in this live room")
+        if sender.id != room.host_id:
+            if settings_service.is_blocked(db, sender.id, room.host_id):
+                raise ForbiddenError("You can't chat in this live room")
+            if not settings_service.get_preferences(db, room.host_id).liveAllowComments:
+                raise ForbiddenError("The host has turned off live comments")
 
         msg = LiveChatMessage(
             room_id=room.id,
@@ -159,6 +165,8 @@ class ChatRealtimeService:
         recipient = db.get(User, recipient_id)
         if not recipient or not recipient.is_active:
             raise NotFoundError("Recipient user not found")
+        if settings_service.is_blocked(db, sender.id, recipient.id):
+            raise ForbiddenError("You can't message this user")
 
         conv = self._get_or_create_conversation(db, sender.id, recipient.id)
         now = utc_now()
@@ -231,11 +239,17 @@ class ChatRealtimeService:
         ).all()
         unread_map = {cid: int(cnt) for cid, cnt in unread_rows}
 
+        blocked = settings_service.blocked_ids(db, user.id)
         items: list[DmConversationResponse] = []
         for conv in rows:
             peer = conv.participant_b if conv.participant_a_id == user.id else conv.participant_a
             if not peer:
                 continue
+            peer_online = (
+                peer.is_online
+                and peer.id not in blocked
+                and settings_service.get_preferences(db, peer.id).showActivityStatus
+            )
             items.append(
                 DmConversationResponse(
                     id=conv.id,
@@ -244,7 +258,7 @@ class ChatRealtimeService:
                     peerUsername=peer.username,
                     peerAvatar=peer.avatar_url,
                     peerVerified=peer.is_verified,
-                    peerOnline=peer.is_online,
+                    peerOnline=peer_online,
                     lastMessage=conv.last_message_text,
                     lastMessageTime=conv.last_message_at,
                     unreadCount=unread_map.get(conv.id, 0),

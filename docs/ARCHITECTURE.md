@@ -117,6 +117,7 @@ The backend tracks **26 MySQL InnoDB tables** (`utf8mb4_unicode_ci`) organized i
 | `otp_codes` | Hashed 6-digit OTPs: `id`, `user_id` (FK -> `users.id`), `channel` (`email` \| `phone`), `target`, `purpose` (`login` \| `verify_email` \| `verify_phone` \| `reset_password`), `code_hash`, `attempts`, `max_attempts`, `is_used`, `expires_at`. |
 | `refresh_tokens` | Persistent login sessions: `id` (JTI), `user_id` (FK -> `users.id`), `token_hash` (unique), `device_info`, `is_revoked`, `expires_at`. |
 | `follows` | Directed follower graph (`uq_follow_pair` on `follower_id`, `following_id`): `status` (`requested` \| `following` \| `blocked`), `is_close_friend`, `is_muted`, `requested_at`, `followed_at`. |
+| `user_settings` | One row per account: `preferences` (JSON), `tokens_valid_after` (older access tokens are rejected), `deactivated_at`. |
 
 #### Endpoints — Authentication (`/api/auth`)
 | Method | Path | Auth | What It Does |
@@ -131,6 +132,11 @@ The backend tracks **26 MySQL InnoDB tables** (`utf8mb4_unicode_ci`) organized i
 | `POST` | `/api/auth/refresh` | Public | Validates & rotates `refreshToken` in `refresh_tokens`, returns new token pair. |
 | `POST` | `/api/auth/logout` | Bearer | Revokes the supplied refresh token (or all active tokens for the user). |
 | `GET` | `/api/auth/me` | Bearer | Returns authenticated user's profile with private email/phone fields. |
+| `POST` | `/api/auth/change-password` | Bearer | Checks `currentPassword`, sets `newPassword`, ends every other session, returns a new `TokenResponse`. |
+| `POST` | `/api/auth/logout-others` | Bearer | Ends every other session and returns a new `TokenResponse`. |
+| `POST` | `/api/auth/deactivate` | Bearer | Hides the account and its content until the owner logs in again. |
+| `POST` | `/api/auth/delete-account` | Bearer | Checks `password`, erases content and personal data, keeps financial records. 409 while a withdrawal is pending. |
+| `GET`/`PATCH` | `/api/settings/me` | Bearer | Reads or partially updates account preferences (notifications, activity status, live, gifts). |
 
 #### Endpoints — Profiles & Follows (`/api/profiles`, `/api/users`, `/api/follows`)
 | Method | Path | Auth | What It Does |
@@ -148,6 +154,8 @@ The backend tracks **26 MySQL InnoDB tables** (`utf8mb4_unicode_ci`) organized i
 | `POST` | `/api/follows/{user_id}` | Bearer | Follows a user immediately, or creates a `requested` entry if target `is_private`. |
 | `DELETE` | `/api/follows/followers/{follower_id}` | Bearer | Removes an accepted incoming follower from the signed-in user's followers list and decrements counts. |
 | `DELETE` | `/api/follows/{user_id}` | Bearer | Unfollows a user or cancels a pending follow request. |
+| `POST`/`DELETE` | `/api/follows/{user_id}/block` | Bearer | Blocks or unblocks a user. Blocking removes follows in both directions. |
+| `GET` | `/api/follows/blocked` | Bearer | Lists the accounts the signed-in user has blocked. |
 | `POST` | `/api/follows/{requester_id}/accept` | Bearer | Accepts a pending incoming follow request. |
 | `POST` | `/api/follows/{requester_id}/decline` | Bearer | Declines and deletes a pending incoming follow request. |
 | `GET` | `/api/follows/{user_id}/followers` | Optional | Lists accepted followers for `user_id`. |

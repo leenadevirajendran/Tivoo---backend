@@ -81,6 +81,16 @@ class PasswordResetRequest(BaseModel):
     newPassword: str = Field(..., min_length=8, max_length=72)
 
 
+class ChangePasswordRequest(BaseModel):
+    currentPassword: str = Field(..., min_length=1, max_length=72)
+    newPassword: str = Field(..., min_length=8, max_length=72)
+    deviceInfo: str = Field(default="web", max_length=255)
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=72)
+
+
 class RefreshTokenRequest(BaseModel):
     refreshToken: str = Field(..., min_length=10)
 

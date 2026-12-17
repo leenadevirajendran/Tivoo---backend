@@ -144,8 +144,8 @@ def get_profile(
     db: Session = Depends(get_db),
 ) -> UserProfileResponse:
     """Fetch a public profile by user ID or username."""
-    target = profile_service.get_profile_by_id_or_username(db, identifier)
     viewer_id = viewer.id if viewer else None
+    target = profile_service.get_profile_by_id_or_username(db, identifier, viewer_id=viewer_id)
     return profile_service.serialize_profile(
         db,
         target,
@@ -161,6 +161,35 @@ def get_pending_follow_requests(
 ) -> FollowListResponse:
     """List pending incoming follow requests for the authenticated private account."""
     return profile_service.list_pending_requests(db, current_user)
+
+
+@follows_router.get("/blocked", response_model=FollowListResponse)
+def list_blocked_users(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FollowListResponse:
+    """List the accounts the authenticated user has blocked."""
+    return profile_service.list_blocked(db, current_user)
+
+
+@follows_router.post("/{user_id}/block", response_model=FollowRelationshipResponse)
+def block_user(
+    user_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FollowRelationshipResponse:
+    """Block a user and remove follows in both directions."""
+    return profile_service.block_user(db, current_user, user_id)
+
+
+@follows_router.delete("/{user_id}/block", response_model=FollowRelationshipResponse)
+def unblock_user(
+    user_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FollowRelationshipResponse:
+    """Remove a block."""
+    return profile_service.unblock_user(db, current_user, user_id)
 
 
 @follows_router.post("/{user_id}", response_model=FollowRelationshipResponse)

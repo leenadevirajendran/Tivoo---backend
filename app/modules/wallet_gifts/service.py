@@ -62,6 +62,7 @@ from app.modules.wallet_gifts.webhooks import (
     verify_stripe_signature,
 )
 from app.realtime.connection_manager import realtime_hub
+from app.services.settings_service import settings_service
 
 
 class WalletGiftsService:
@@ -347,6 +348,12 @@ class WalletGiftsService:
         receiver = db.get(User, payload.receiverId)
         if not receiver or not receiver.is_active:
             raise NotFoundError("Recipient creator not found")
+        # Checked before any wallet is locked or debited.
+        if (
+            settings_service.is_blocked(db, sender.id, receiver.id)
+            or not settings_service.get_preferences(db, receiver.id).acceptGifts
+        ):
+            raise ForbiddenError("This creator is not accepting gifts")
 
         room: LiveRoom | None = None
         if payload.liveRoomId:

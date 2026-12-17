@@ -24,6 +24,7 @@ from app.schemas.video import (
     LikeToggleResponse,
     VideoPostResponse,
 )
+from app.services.settings_service import settings_service
 from app.services.storage_service import storage_service
 from app.services.transcoder_service import transcoder_service
 from app.utils.helpers import extract_hashtags, extract_mentions, safe_extension
@@ -149,10 +150,15 @@ class FeedService:
         """Raise unless `viewer` may see `video` (same rules for playback, likes and comments)."""
         if viewer and viewer.id == video.author_id:
             return
+        author = db.get(User, video.author_id)
+        if (author and not author.is_active) or settings_service.is_blocked(
+            db, viewer.id if viewer else None, video.author_id
+        ):
+            raise NotFoundError("Video not found")
+
         if video.audience == "Only Me":
             raise ForbiddenError("This video is private")
 
-        author = db.get(User, video.author_id)
         author_is_private = bool(author and author.is_private)
         if video.audience != "Followers Only" and not author_is_private:
             return
@@ -407,7 +413,10 @@ class FeedService:
         followed_set = set(followed_rows)
 
         stmt = select(Video).options(joinedload(Video.author))
-        conditions = []
+        conditions = [Video.author.has(User.is_active.is_(True))]
+        blocked = settings_service.blocked_ids(db, viewer.id if viewer else None)
+        if blocked:
+            conditions.append(Video.author_id.not_in(blocked))
 
         if author_id:
             target_author = db.get(User, author_id)
@@ -575,11 +584,12 @@ class FeedService:
     def list_comments(self, db: Session, video_id: str, viewer: User | None) -> CommentListResponse:
         video = self._get_viewable_video(db, video_id, viewer)
 
+        blocked = settings_service.blocked_ids(db, viewer.id if viewer else None)
         rows = list(
             db.scalars(
                 select(VideoComment)
                 .options(joinedload(VideoComment.author))
-                .where(VideoComment.video_id == video.id)
+                .where(VideoComment.video_id == video.id, VideoComment.user_id.not_in(blocked))
                 .order_by(VideoComment.created_at.desc())
             ).all()
         )

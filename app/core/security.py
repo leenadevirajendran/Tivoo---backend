@@ -134,7 +134,7 @@ def decode_jwt_token(token: str, expected_type: str = "access") -> dict[str, Any
 
 def get_user_from_access_token(token: str, db: Session):
     """Validate a raw Bearer JWT string (for REST or WebSocket auth) and return active User."""
-    from app.models.user import User
+    from app.models.user import User, UserSettings
 
     payload = decode_jwt_token(token, expected_type="access")
     user = db.get(User, payload["sub"])
@@ -143,6 +143,14 @@ def get_user_from_access_token(token: str, db: Session):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account not found or inactive",
         )
+    session_state = db.get(UserSettings, user.id)
+    if session_state and session_state.tokens_valid_after:
+        valid_after = session_state.tokens_valid_after.replace(tzinfo=timezone.utc).timestamp()
+        if payload.get("iat", 0) < valid_after:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="This session has ended. Please log in again.",
+            )
     return user
 
 

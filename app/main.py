@@ -26,6 +26,7 @@ from app.routers import (
     feed_router,
     follows_router,
     profiles_router,
+    settings_router,
     users_router,
     videos_router,
     web_router,
@@ -130,6 +131,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(profiles_router)
     app.include_router(users_router)
+    app.include_router(settings_router)
     app.include_router(follows_router)
     app.include_router(videos_router)
     app.include_router(feed_router)

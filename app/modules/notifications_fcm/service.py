@@ -16,6 +16,21 @@ from app.modules.notifications_fcm.schemas import (
     RegisterDeviceRequest,
 )
 from app.realtime.connection_manager import realtime_hub
+from app.services.settings_service import settings_service
+
+# Which preference controls push alerts for each notification type.
+_PUSH_PREFERENCE = {
+    "video_like": "notifyLikes",
+    "video_comment": "notifyComments",
+    "video_tag": "notifyComments",
+    "new_follower": "notifyFollowers",
+    "follow_request": "notifyFollowers",
+    "follow_request_accepted": "notifyFollowers",
+    "dm_received": "notifyMessages",
+    "live_started": "notifyLive",
+    "pk_started": "notifyLive",
+    "gift_received": "notifyGifts",
+}
 
 
 class NotificationService:
@@ -209,7 +224,15 @@ class NotificationService:
         body: str,
         data: dict[str, str] | None = None,
         actor_id: str | None = None,
-    ) -> NotificationResponse:
+    ) -> NotificationResponse | None:
+        """Save to the recipient's inbox and push to their devices unless they muted this type."""
+        if settings_service.is_blocked(db, actor_id, recipient_id):
+            return None
+        preferences = settings_service.get_preferences(db, recipient_id)
+        push_key = _PUSH_PREFERENCE.get(notification_type)
+        push_allowed = not preferences.notifyMuteAll and (
+            push_key is None or getattr(preferences, push_key)
+        )
         actor = db.get(User, actor_id) if actor_id else None
         payload_data = {str(k): str(v) for k, v in (data or {}).items()}
         payload_data.setdefault("type", notification_type)
@@ -219,16 +242,18 @@ class NotificationService:
             if actor.avatar_url:
                 payload_data.setdefault("actorAvatar", actor.avatar_url)
 
-        tokens = list(
-            db.scalars(
-                select(DevicePushToken.fcm_token).where(
-                    and_(
-                        DevicePushToken.user_id == recipient_id,
-                        DevicePushToken.is_active.is_(True),
+        tokens: list[str] = []
+        if push_allowed:
+            tokens = list(
+                db.scalars(
+                    select(DevicePushToken.fcm_token).where(
+                        and_(
+                            DevicePushToken.user_id == recipient_id,
+                            DevicePushToken.is_active.is_(True),
+                        )
                     )
-                )
-            ).all()
-        )
+                ).all()
+            )
 
         outcome = fcm_client.send_to_tokens(
             tokens=tokens,

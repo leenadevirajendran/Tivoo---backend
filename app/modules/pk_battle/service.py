@@ -21,6 +21,7 @@ from app.modules.pk_battle.schemas import (
     PkQueueMatchResponse,
 )
 from app.realtime.connection_manager import realtime_hub
+from app.services.settings_service import settings_service
 
 
 class PkBattleService:
@@ -251,6 +252,11 @@ class PkBattleService:
         opponent = db.get(User, payload.opponentUserId)
         if not opponent or not opponent.is_active:
             raise NotFoundError("Opponent creator not found")
+        if (
+            settings_service.is_blocked(db, host_a.id, opponent.id)
+            or not settings_service.get_preferences(db, opponent.id).liveAllowInvitations
+        ):
+            raise ForbiddenError("This creator is not accepting invitations")
 
         duration = self._validate_duration(payload.durationSeconds)
         room_a_id = self._validate_host_room(db, host_a.id, payload.roomId)

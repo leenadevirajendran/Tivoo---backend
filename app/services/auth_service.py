@@ -2,7 +2,7 @@ from __future__ import annotations
 from datetime import timedelta
 import secrets
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -11,6 +11,7 @@ from app.core.exceptions import (
     ConflictError,
     NotFoundError,
     RateLimitError,
+    ServiceUnavailableError,
     UnauthorizedError,
 )
 from app.core.security import (
@@ -24,8 +25,13 @@ from app.core.security import (
     verify_password,
     verify_secret_value,
 )
-from app.models.user import OTPCode, RefreshToken, User
+from app.models.user import Follow, OTPCode, RefreshToken, User, UserSettings
+from app.models.video import CommentLike, Video, VideoComment, VideoLike
+from app.modules.chat_realtime.models import DmConversation, DmMessage, LiveChatMessage
+from app.modules.notifications_fcm.models import DevicePushToken, PushNotification
+from app.modules.wallet_gifts.models import PayoutRequest
 from app.schemas.auth import (
+    ChangePasswordRequest,
     EmailOtpSendRequest,
     EmailOtpVerifyRequest,
     LoginRequest,
@@ -37,7 +43,9 @@ from app.schemas.auth import (
     TokenResponse,
 )
 from app.services.email_service import email_service
+from app.services.feed_service import feed_service
 from app.services.profile_service import profile_service
+from app.services.settings_service import settings_service
 from app.services.sms_service import sms_service
 from app.utils.helpers import normalize_email, normalize_phone, normalize_username
 
@@ -138,10 +146,9 @@ class AuthService:
         )
         if not user or not user.password_hash or not verify_password(payload.password, user.password_hash):
             raise UnauthorizedError("Invalid email/username/phone or password")
-        if not user.is_active:
-            raise UnauthorizedError("Account is disabled")
         if user.email and not user.is_email_verified:
             raise UnauthorizedError("Email not verified. Please enter the OTP sent to your email to activate your account.")
+        self._reactivate_or_reject(db, user)
 
         return self._issue_session_tokens(db, user, device_info=payload.deviceInfo)
 
@@ -207,20 +214,19 @@ class AuthService:
         except Exception as exc:
             print(f"[Warning] Failed to dispatch verification OTP: {exc}", flush=True)
 
+        if not delivered and not settings.app_debug:
+            # Never reveal the code here: anyone could then sign in as this email address.
+            db.rollback()
+            raise ServiceUnavailableError("We could not send the code. Please try again in a moment.")
+
         db.commit()
-        include_debug_code = (not delivered) or (not settings.mail_app_password) or settings.app_debug
-        message = (
-            f"OTP sent to {email}"
-            if delivered
-            else f"Verification code generated: {raw_code} (Cloud host blocked SMTP port)"
-        )
         return OtpDispatchResponse(
-            message=message,
+            message=f"OTP sent to {email}",
             channel="email",
             target=email,
             purpose=payload.purpose,
             expiresInSeconds=settings.otp_expire_minutes * 60,
-            debugOtp=raw_code if include_debug_code else None,
+            debugOtp=raw_code if settings.app_debug else None,
         )
 
     def _consume_otp(
@@ -232,9 +238,8 @@ class AuthService:
         raw_otp: str,
     ) -> OTPCode:
         settings = get_settings()
-        is_dev_mode = (not settings.mail_app_password) or settings.app_debug
-        dev_bypass_codes = {"123456", "000000", "154545"}
-        is_dev_code = is_dev_mode and (raw_otp.strip() in dev_bypass_codes or len(raw_otp.strip()) == 6)
+        # Fixed code for local development only. APP_DEBUG must be off on any public server.
+        is_dev_code = settings.app_debug and raw_otp.strip() == "123456"
 
         purpose_filter = (
             OTPCode.purpose.in_(["verify_email", "login"])
@@ -296,6 +301,7 @@ class AuthService:
             db.add(user)
             db.flush()
         else:
+            self._reactivate_or_reject(db, user)
             user.is_email_verified = True
 
         db.commit()
@@ -350,6 +356,7 @@ class AuthService:
             db.add(user)
             db.flush()
         else:
+            self._reactivate_or_reject(db, user)
             user.is_phone_verified = True
 
         return self._issue_session_tokens(db, user, device_info=payload.deviceInfo)
@@ -364,17 +371,153 @@ class AuthService:
             raise NotFoundError("User account not found")
 
         user.password_hash = hash_password(payload.newPassword)
-        # Revoke existing refresh tokens after password reset
-        active_tokens = db.scalars(
-            select(RefreshToken).where(
-                and_(RefreshToken.user_id == user.id, RefreshToken.is_revoked.is_(False))
-            )
-        ).all()
-        for rt in active_tokens:
-            rt.is_revoked = True
-
+        self._end_all_sessions(db, user)
         db.commit()
         return {"message": "Password updated successfully. Please log in with your new password."}
+
+    def _reactivate_or_reject(self, db: Session, user: User) -> None:
+        """Logging in restores an account its owner deactivated, but not one disabled by staff."""
+        if user.is_active:
+            return
+        row = db.get(UserSettings, user.id)
+        if row is None or row.deactivated_at is None:
+            raise UnauthorizedError("Account is disabled")
+        user.is_active = True
+        row.deactivated_at = None
+
+    def _end_all_sessions(self, db: Session, user: User) -> None:
+        """Reject every refresh and access token issued so far."""
+        db.execute(
+            update(RefreshToken)
+            .where(and_(RefreshToken.user_id == user.id, RefreshToken.is_revoked.is_(False)))
+            .values(is_revoked=True)
+        )
+        # Token times have whole seconds, so a token issued right after this must still pass.
+        row = settings_service.get_or_create_row(db, user.id)
+        row.tokens_valid_after = utc_now().replace(microsecond=0)
+
+    def _check_password(self, user: User, password: str) -> None:
+        if not user.password_hash:
+            raise BadRequestError("This account has no password yet. Use 'Forgot password' to set one.")
+        if not verify_password(password, user.password_hash):
+            raise BadRequestError("Current password is incorrect")
+
+    def change_password(self, db: Session, user: User, payload: ChangePasswordRequest) -> TokenResponse:
+        self._check_password(user, payload.currentPassword)
+        if payload.newPassword == payload.currentPassword:
+            raise BadRequestError("New password must be different from the current password")
+        user.password_hash = hash_password(payload.newPassword)
+        self._end_all_sessions(db, user)
+        return self._issue_session_tokens(db, user, device_info=payload.deviceInfo)
+
+    def logout_other_devices(self, db: Session, user: User) -> TokenResponse:
+        self._end_all_sessions(db, user)
+        return self._issue_session_tokens(db, user, device_info="flutter-app")
+
+    def deactivate_account(self, db: Session, user: User) -> dict[str, str]:
+        settings_service.get_or_create_row(db, user.id).deactivated_at = utc_now()
+        user.is_active = False
+        user.is_online = False
+        self._end_all_sessions(db, user)
+        db.commit()
+        return {"message": "Account deactivated. Log in anytime to restore it."}
+
+    def delete_account(self, db: Session, user: User, password: str) -> dict[str, str]:
+        """Erase content and personal data.
+
+        The emptied user row stays because gift, wallet and payout records point to it, and
+        those must survive for the other people involved and for accounting.
+        """
+        self._check_password(user, password)
+        if db.scalar(
+            select(PayoutRequest.id).where(
+                and_(PayoutRequest.user_id == user.id, PayoutRequest.status == "pending")
+            )
+        ):
+            raise ConflictError("You have a pending withdrawal. Delete your account after it is completed.")
+
+        uid = user.id
+        for video_id in db.scalars(select(Video.id).where(Video.author_id == uid)).all():
+            feed_service.delete_video(db, user, video_id)
+        profile_service.delete_profile_image(db, user, "avatar")
+        profile_service.delete_profile_image(db, user, "cover")
+
+        # Other people's rows whose stored counters include this account.
+        touched_videos = select(VideoLike.video_id).where(VideoLike.user_id == uid).union(
+            select(VideoComment.video_id).where(VideoComment.user_id == uid)
+        )
+        video_ids = list(db.scalars(touched_videos).all())
+        comment_ids = list(db.scalars(select(CommentLike.comment_id).where(CommentLike.user_id == uid)).all())
+        peer_ids = {
+            peer
+            for row in db.execute(
+                select(Follow.follower_id, Follow.following_id).where(
+                    or_(Follow.follower_id == uid, Follow.following_id == uid)
+                )
+            ).all()
+            for peer in row
+        }
+
+        for statement in (
+            delete(CommentLike).where(CommentLike.user_id == uid),
+            delete(VideoComment).where(VideoComment.user_id == uid),
+            delete(VideoLike).where(VideoLike.user_id == uid),
+            delete(Follow).where(or_(Follow.follower_id == uid, Follow.following_id == uid)),
+            delete(DmMessage).where(or_(DmMessage.sender_id == uid, DmMessage.recipient_id == uid)),
+            delete(DmConversation).where(
+                or_(DmConversation.participant_a_id == uid, DmConversation.participant_b_id == uid)
+            ),
+            delete(LiveChatMessage).where(LiveChatMessage.sender_id == uid),
+            delete(PushNotification).where(
+                or_(PushNotification.user_id == uid, PushNotification.actor_id == uid)
+            ),
+            delete(DevicePushToken).where(DevicePushToken.user_id == uid),
+            delete(OTPCode).where(
+                or_(OTPCode.user_id == uid, OTPCode.target.in_([user.email or "", user.phone_number or ""]))
+            ),
+            delete(RefreshToken).where(RefreshToken.user_id == uid),
+            delete(UserSettings).where(UserSettings.user_id == uid),
+        ):
+            db.execute(statement.execution_options(synchronize_session=False))
+
+        def total(rows) -> object:
+            return select(func.count()).where(rows).scalar_subquery()
+
+        recounts = (
+            update(Video)
+            .where(Video.id.in_(video_ids))
+            .values(
+                likes_count=total(VideoLike.video_id == Video.id),
+                comments_count=total(VideoComment.video_id == Video.id),
+            ),
+            update(VideoComment)
+            .where(VideoComment.id.in_(comment_ids))
+            .values(likes_count=total(CommentLike.comment_id == VideoComment.id)),
+        )
+        for statement in recounts:
+            db.execute(statement.execution_options(synchronize_session=False))
+        db.expire_all()
+        peers = db.scalars(select(User).where(User.id.in_(peer_ids | {uid}))).all()
+        profile_service.sync_follow_counts(db, *peers)
+
+        user.name = "Deleted user"
+        user.username = f"deleted_{secrets.token_hex(8)}"
+        user.email = None
+        user.phone_number = None
+        user.password_hash = None
+        user.bio = ""
+        user.about_me = ""
+        user.links = None
+        user.gender = ""
+        user.date_of_birth = None
+        user.category = ""
+        user.is_verified = False
+        user.is_email_verified = False
+        user.is_phone_verified = False
+        user.is_online = False
+        user.is_active = False
+        db.commit()
+        return {"message": "Account permanently deleted"}
 
     def refresh_session(self, db: Session, raw_refresh_token: str) -> TokenResponse:
         payload = decode_jwt_token(raw_refresh_token, expected_type="refresh")

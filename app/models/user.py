@@ -109,6 +109,25 @@ class RefreshToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
 
 
+class UserSettings(Base):
+    """Per-account preferences and session state, created the first time it is needed."""
+
+    __tablename__ = "user_settings"
+    __table_args__ = (MYSQL_TABLE_ARGS,)
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    preferences: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # Access tokens issued before this moment are rejected (password change, sign out everywhere).
+    tokens_valid_after: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # Set when the owner deactivates the account; cleared when they log in again.
+    deactivated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, default=utc_now, onupdate=utc_now, nullable=False
+    )
+
+
 class Follow(Base):
     __tablename__ = "follows"
     __table_args__ = (

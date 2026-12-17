@@ -6,6 +6,8 @@ from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
+    ChangePasswordRequest,
+    DeleteAccountRequest,
     EmailOtpSendRequest,
     EmailOtpVerifyRequest,
     LoginRequest,
@@ -81,6 +83,44 @@ def logout(
 ) -> dict[str, str]:
     """Revoke the provided refresh token (or all active tokens for the user)."""
     return auth_service.logout(db, current_user, payload.refreshToken)
+
+
+@router.post("/change-password", response_model=TokenResponse)
+def change_password(
+    payload: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Change the password, sign out every other device and return a new session for this one."""
+    return auth_service.change_password(db, current_user, payload)
+
+
+@router.post("/logout-others", response_model=TokenResponse)
+def logout_other_devices(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TokenResponse:
+    """Sign out every other device and return a new session for this one."""
+    return auth_service.logout_other_devices(db, current_user)
+
+
+@router.post("/deactivate")
+def deactivate_account(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Hide the account and its content until the owner logs in again."""
+    return auth_service.deactivate_account(db, current_user)
+
+
+@router.post("/delete-account")
+def delete_account(
+    payload: DeleteAccountRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Permanently erase the account's content and personal data after checking the password."""
+    return auth_service.delete_account(db, current_user, payload.password)
 
 
 @router.get("/me", response_model=UserProfileResponse)
