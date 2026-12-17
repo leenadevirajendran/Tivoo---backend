@@ -59,6 +59,7 @@ def upload_video(
     location: str | None = Form(default=None, max_length=120),
     music_title: str | None = Form(default=None, max_length=160),
     snap_lens_name: str | None = Form(default=None, max_length=120),
+    tagged_usernames: str | None = Form(default=None, max_length=1000),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> VideoPostResponse:
@@ -77,6 +78,7 @@ def upload_video(
         location=location,
         music_title=music_title,
         snap_lens_name=snap_lens_name,
+        tagged_usernames=tagged_usernames,
     )
 
 

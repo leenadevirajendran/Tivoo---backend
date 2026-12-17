@@ -24,7 +24,7 @@ from app.schemas.video import (
 )
 from app.services.storage_service import storage_service
 from app.services.transcoder_service import transcoder_service
-from app.utils.helpers import extract_hashtags, safe_extension
+from app.utils.helpers import extract_hashtags, extract_mentions, safe_extension
 
 _ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp"}
 
@@ -141,6 +141,40 @@ class FeedService:
         ).all()
         return liked_ids, set(followed_rows)
 
+    def _notify_mentions(
+        self,
+        db: Session,
+        actor: User,
+        video: Video,
+        text: str,
+        explicit_usernames: list[str] | None = None,
+        skip_user_ids: set[str] | None = None,
+    ) -> list[str]:
+        if video.audience == "Only Me":
+            return []
+        usernames = extract_mentions(text, explicit_usernames=explicit_usernames)
+        if not usernames:
+            return []
+        recipients = list(
+            db.scalars(
+                select(User).where(func.lower(User.username).in_(usernames))
+            ).all()
+        )
+        notified: list[str] = []
+        skip = set(skip_user_ids or set())
+        skip.add(actor.id)
+        for recipient in recipients:
+            if recipient.id in skip:
+                continue
+            notification_service.notify_video_tagged(
+                db=db,
+                tagger=actor,
+                recipient=recipient,
+                video=video,
+            )
+            notified.append(recipient.id)
+        return notified
+
     def upload_video(
         self,
         db: Session,
@@ -156,6 +190,7 @@ class FeedService:
         location: str | None,
         music_title: str | None,
         snap_lens_name: str | None,
+        tagged_usernames: str | None = None,
     ) -> VideoPostResponse:
         settings = get_settings()
         ext = safe_extension(video_file.filename, fallback=".mp4")
@@ -242,6 +277,19 @@ class FeedService:
             db.add(video)
             db.commit()
             db.refresh(video)
+
+            explicit_tags = (
+                [t.strip() for t in tagged_usernames.split(",") if t.strip()]
+                if tagged_usernames
+                else None
+            )
+            self._notify_mentions(
+                db=db,
+                actor=author,
+                video=video,
+                text=video.caption,
+                explicit_usernames=explicit_tags,
+            )
 
             if settings.enable_auto_transcode:
                 # If cloud storage is used, keep a copy outside temp dir cleaned by worker
@@ -529,10 +577,23 @@ class FeedService:
             text=payload.text.strip(),
         )
         db.add(comment)
-        video.comments_count += 1
+        db.flush()
+        video.comments_count = int(
+            db.scalar(
+                select(func.count(VideoComment.id)).where(VideoComment.video_id == video.id)
+            )
+            or 0
+        )
         db.commit()
         db.refresh(comment)
         notification_service.notify_video_commented(db, viewer, video, comment.text, comment.id)
+        self._notify_mentions(
+            db=db,
+            actor=viewer,
+            video=video,
+            text=comment.text,
+            skip_user_ids={video.author_id},
+        )
 
         return CommentResponse(
             id=comment.id,

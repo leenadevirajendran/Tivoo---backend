@@ -366,6 +366,33 @@ class NotificationService:
             actor_id=commenter.id,
         )
 
+    def notify_video_tagged(
+        self,
+        db: Session,
+        tagger: User,
+        recipient: User,
+        video: Video,
+    ) -> None:
+        if recipient.id == tagger.id:
+            return
+        self.dispatch_notification(
+            db=db,
+            recipient_id=recipient.id,
+            notification_type="video_tag",
+            title="tagged you in a reel",
+            body=(
+                video.caption.strip()[:140]
+                if video.caption and video.caption.strip()
+                else f"@{tagger.username} tagged you in a reel"
+            ),
+            data={
+                "videoId": video.id,
+                "userId": tagger.id,
+                "username": tagger.username,
+            },
+            actor_id=tagger.id,
+        )
+
     def notify_followers_live_started(
         self,
         db: Session,
