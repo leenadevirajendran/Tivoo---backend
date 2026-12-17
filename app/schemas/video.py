@@ -1,7 +1,7 @@
 from __future__ import annotations
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class VideoPostResponse(BaseModel):
@@ -65,6 +65,14 @@ class LikeToggleResponse(BaseModel):
 class CommentCreateRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=1000)
     parentCommentId: str | None = None
+
+    @field_validator("text")
+    @classmethod
+    def _strip_text(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Comment cannot be empty")
+        return cleaned
 
 
 class CommentResponse(BaseModel):

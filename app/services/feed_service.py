@@ -1,4 +1,6 @@
 from __future__ import annotations
+from collections.abc import Callable
+import logging
 from pathlib import Path
 import shutil
 import tempfile
@@ -25,6 +27,8 @@ from app.schemas.video import (
 from app.services.storage_service import storage_service
 from app.services.transcoder_service import transcoder_service
 from app.utils.helpers import extract_hashtags, extract_mentions, safe_extension
+
+_logger = logging.getLogger(__name__)
 
 _ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp"}
 
@@ -140,6 +144,60 @@ class FeedService:
             )
         ).all()
         return liked_ids, set(followed_rows)
+
+    def _ensure_can_view(self, db: Session, video: Video, viewer: User | None) -> None:
+        """Raise unless `viewer` may see `video` (same rules for playback, likes and comments)."""
+        if viewer and viewer.id == video.author_id:
+            return
+        if video.audience == "Only Me":
+            raise ForbiddenError("This video is private")
+
+        author = db.get(User, video.author_id)
+        author_is_private = bool(author and author.is_private)
+        if video.audience != "Followers Only" and not author_is_private:
+            return
+
+        is_follower = bool(viewer) and db.scalar(
+            select(Follow.id).where(
+                and_(
+                    Follow.follower_id == viewer.id,
+                    Follow.following_id == video.author_id,
+                    Follow.status == "following",
+                )
+            )
+        ) is not None
+        if is_follower:
+            return
+        if author_is_private:
+            raise ForbiddenError("This account is private")
+        raise ForbiddenError("This video is for followers only")
+
+    def _get_viewable_video(self, db: Session, video_id: str, viewer: User | None) -> Video:
+        video = db.get(Video, video_id)
+        if not video:
+            raise NotFoundError("Video not found")
+        self._ensure_can_view(db, video, viewer)
+        return video
+
+    @staticmethod
+    def _count_comments(db: Session, video_id: str) -> int:
+        return int(
+            db.scalar(select(func.count(VideoComment.id)).where(VideoComment.video_id == video_id))
+            or 0
+        )
+
+    @staticmethod
+    def _notify_safely(db: Session, action: Callable[[], object]) -> None:
+        """Run a notification after the main change is committed.
+
+        The reel, like or comment is already saved at this point, so a notification
+        failure must never turn the request into an error.
+        """
+        try:
+            action()
+        except Exception:
+            db.rollback()
+            _logger.exception("Notification failed after the main change was saved.")
 
     def _notify_mentions(
         self,
@@ -283,12 +341,15 @@ class FeedService:
                 if tagged_usernames
                 else None
             )
-            self._notify_mentions(
-                db=db,
-                actor=author,
-                video=video,
-                text=video.caption,
-                explicit_usernames=explicit_tags,
+            self._notify_safely(
+                db,
+                lambda: self._notify_mentions(
+                    db=db,
+                    actor=author,
+                    video=video,
+                    text=video.caption,
+                    explicit_usernames=explicit_tags,
+                ),
             )
 
             if settings.enable_auto_transcode:
@@ -309,17 +370,11 @@ class FeedService:
         )
         if not video:
             raise NotFoundError("Video not found")
-        if video.audience == "Only Me" and (not viewer or viewer.id != video.author_id):
-            raise ForbiddenError("This video is private")
+        self._ensure_can_view(db, video, viewer)
 
         liked_ids, followed_ids = self._load_viewer_context(db, viewer, [video.id])
         like_counts, comment_counts = self._load_engagement_counts(db, [video.id])
-        is_owner = bool(viewer and viewer.id == video.author_id)
-        is_follower = video.author_id in followed_ids
-        if video.author and video.author.is_private and not is_owner and not is_follower:
-            raise ForbiddenError("This account is private")
-
-        score = self._compute_algorithm_score(video, is_follower)
+        score = self._compute_algorithm_score(video, video.author_id in followed_ids)
         return self._serialize_video(
             video,
             liked_ids,
@@ -389,7 +444,10 @@ class FeedService:
                     or_(
                         and_(Video.audience == "Public", public_author_filter),
                         Video.author_id == viewer.id,
-                        Video.author_id.in_(followed_set),
+                        and_(
+                            Video.author_id.in_(followed_set),
+                            Video.audience.in_(["Public", "Followers Only"]),
+                        ),
                     )
                 )
             elif viewer:
@@ -406,11 +464,18 @@ class FeedService:
             conditions.append(Video.category == category.strip())
 
         if query_text and query_text.strip():
-            term = f"%{query_text.strip()}%"
+            term = query_text.strip()
+            creator_term = term.lstrip("@") or term
             conditions.append(
                 or_(
-                    Video.caption.ilike(term),
-                    Video.category.ilike(term),
+                    Video.caption.icontains(term, autoescape=True),
+                    Video.category.icontains(term, autoescape=True),
+                    Video.author.has(
+                        or_(
+                            User.username.icontains(creator_term, autoescape=True),
+                            User.name.icontains(creator_term, autoescape=True),
+                        )
+                    ),
                 )
             )
 
@@ -463,9 +528,7 @@ class FeedService:
         )
 
     def toggle_like(self, db: Session, viewer: User, video_id: str) -> LikeToggleResponse:
-        video = db.get(Video, video_id)
-        if not video:
-            raise NotFoundError("Video not found")
+        video = self._get_viewable_video(db, video_id, viewer)
 
         existing = db.scalar(
             select(VideoLike).where(
@@ -495,8 +558,8 @@ class FeedService:
 
         db.commit()
         if is_liked:
-            notification_service.notify_video_liked(db, viewer, video)
-        return LikeToggleResponse(videoId=video.id, isLiked=is_liked, likesCount=video.likes_count)
+            self._notify_safely(db, lambda: notification_service.notify_video_liked(db, viewer, video))
+        return LikeToggleResponse(videoId=video.id, isLiked=is_liked, likesCount=actual_likes)
 
     def record_view(self, db: Session, video_id: str) -> dict[str, int | str]:
         video = db.get(Video, video_id)
@@ -510,9 +573,7 @@ class FeedService:
         return {"videoId": video.id, "viewsCount": video.views_count}
 
     def list_comments(self, db: Session, video_id: str, viewer: User | None) -> CommentListResponse:
-        video = db.get(Video, video_id)
-        if not video:
-            raise NotFoundError("Video not found")
+        video = self._get_viewable_video(db, video_id, viewer)
 
         rows = list(
             db.scalars(
@@ -559,9 +620,7 @@ class FeedService:
         video_id: str,
         payload: CommentCreateRequest,
     ) -> CommentResponse:
-        video = db.get(Video, video_id)
-        if not video:
-            raise NotFoundError("Video not found")
+        video = self._get_viewable_video(db, video_id, viewer)
         if not video.allow_comments:
             raise ForbiddenError("Comments are disabled for this video")
 
@@ -574,28 +633,14 @@ class FeedService:
             video_id=video.id,
             user_id=viewer.id,
             parent_comment_id=payload.parentCommentId,
-            text=payload.text.strip(),
+            text=payload.text,
         )
         db.add(comment)
         db.flush()
-        video.comments_count = int(
-            db.scalar(
-                select(func.count(VideoComment.id)).where(VideoComment.video_id == video.id)
-            )
-            or 0
-        )
+        video.comments_count = self._count_comments(db, video.id)
         db.commit()
         db.refresh(comment)
-        notification_service.notify_video_commented(db, viewer, video, comment.text, comment.id)
-        self._notify_mentions(
-            db=db,
-            actor=viewer,
-            video=video,
-            text=comment.text,
-            skip_user_ids={video.author_id},
-        )
-
-        return CommentResponse(
+        response = CommentResponse(
             id=comment.id,
             videoId=comment.video_id,
             userId=viewer.id,
@@ -609,6 +654,23 @@ class FeedService:
             isMine=True,
             parentCommentId=comment.parent_comment_id,
         )
+        self._notify_safely(
+            db,
+            lambda: notification_service.notify_video_commented(
+                db, viewer, video, response.text, response.id
+            ),
+        )
+        self._notify_safely(
+            db,
+            lambda: self._notify_mentions(
+                db=db,
+                actor=viewer,
+                video=video,
+                text=response.text,
+                skip_user_ids={video.author_id},
+            ),
+        )
+        return response
 
     def delete_comment(self, db: Session, viewer: User, comment_id: str) -> dict[str, str]:
         comment = db.get(VideoComment, comment_id)
@@ -618,9 +680,11 @@ class FeedService:
         if comment.user_id != viewer.id and (not video or video.author_id != viewer.id):
             raise ForbiddenError("You can only delete your own comments")
 
-        if video:
-            video.comments_count = max(0, video.comments_count - 1)
+        # Replies are removed with their parent (ON DELETE CASCADE), so recount.
         db.delete(comment)
+        db.flush()
+        if video:
+            video.comments_count = self._count_comments(db, video.id)
         db.commit()
         return {"message": "Comment deleted"}
 
@@ -628,6 +692,7 @@ class FeedService:
         comment = db.get(VideoComment, comment_id)
         if not comment:
             raise NotFoundError("Comment not found")
+        self._get_viewable_video(db, comment.video_id, viewer)
 
         existing = db.scalar(
             select(CommentLike).where(
