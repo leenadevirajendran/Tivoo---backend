@@ -2,7 +2,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class LiveChatCreateRequest(BaseModel):
@@ -31,9 +31,32 @@ class LiveChatListResponse(BaseModel):
 
 
 class DmSendRequest(BaseModel):
-    messageType: Literal["text", "image", "heart"] = "text"
-    content: str = Field(..., min_length=1, max_length=4000)
+    messageType: Literal["text", "image", "heart", "reel"] = "text"
+    content: str = Field(default="", max_length=4000)
     mediaUrl: str | None = Field(default=None, max_length=512)
+    # Required when messageType is "reel": the shared video. The server fills in the preview.
+    videoId: str | None = Field(default=None, max_length=36)
+
+    @model_validator(mode="after")
+    def _check_payload(self) -> "DmSendRequest":
+        if self.messageType == "reel":
+            if not (self.videoId or "").strip():
+                raise ValueError("videoId is required to share a reel")
+        elif not self.content.strip():
+            raise ValueError("Message cannot be empty")
+        return self
+
+
+class DmReelPreview(BaseModel):
+    """A shared reel inside a DM. Only present while the viewer is allowed to watch it."""
+
+    videoId: str
+    thumbnailUrl: str | None = None
+    caption: str = ""
+    authorId: str
+    authorName: str
+    authorUsername: str
+    authorAvatar: str = ""
 
 
 class DmMessageResponse(BaseModel):
@@ -47,6 +70,7 @@ class DmMessageResponse(BaseModel):
     messageType: str
     content: str
     mediaUrl: str | None = None
+    reel: DmReelPreview | None = None
     isRead: bool
     readAt: datetime | None = None
     createdAt: datetime

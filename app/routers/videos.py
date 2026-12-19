@@ -30,6 +30,7 @@ def list_videos(
     category: str | None = Query(default=None, max_length=60),
     q: str | None = Query(default=None, max_length=100),
     author_id: str | None = Query(default=None, max_length=36),
+    seed: str | None = Query(default=None, max_length=32),
     viewer: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ) -> FeedListResponse:
@@ -43,6 +44,7 @@ def list_videos(
         category=category,
         query_text=q,
         author_id=author_id,
+        seed=seed,
     )
 
 
@@ -152,10 +154,15 @@ def get_for_you_feed(
     page_size: int = Query(default=20, ge=1, le=50),
     category: str | None = Query(default=None, max_length=60),
     q: str | None = Query(default=None, max_length=100),
+    seed: str | None = Query(default=None, max_length=32),
     viewer: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ) -> FeedListResponse:
-    """Algorithmically ranked For You feed scored by engagement, recency, and creator affinity."""
+    """For You feed: engagement, recency and follows, with fresh reels boosted.
+
+    Send a new random `seed` on each refresh to mix the order, and the same seed for every page
+    of that refresh.
+    """
     return feed_service.get_feed(
         db=db,
         viewer=viewer,
@@ -164,6 +171,7 @@ def get_for_you_feed(
         page_size=page_size,
         category=category,
         query_text=q,
+        seed=seed,
     )
 
 

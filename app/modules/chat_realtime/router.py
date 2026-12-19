@@ -222,6 +222,7 @@ async def direct_messages_websocket(
                         messageType=str(frame.get("messageType", "text")),  # type: ignore[arg-type]
                         content=str(frame.get("content", "")),
                         mediaUrl=frame.get("mediaUrl"),
+                        videoId=frame.get("videoId"),
                     )
                     chat_realtime_service.send_dm(db, sender, recipient_id, req)
                 except (ValidationError, AppError) as exc:

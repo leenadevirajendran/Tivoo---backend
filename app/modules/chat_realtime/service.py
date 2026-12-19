@@ -3,14 +3,16 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
+from app.core.exceptions import AppError, BadRequestError, ForbiddenError, NotFoundError
 from app.core.security import utc_now
 from app.models.user import User
+from app.models.video import Video
 from app.modules.chat_realtime.models import DmConversation, DmMessage, LiveChatMessage
 from app.modules.chat_realtime.schemas import (
     DmConversationResponse,
     DmInboxResponse,
     DmMessageResponse,
+    DmReelPreview,
     DmSendRequest,
     DmThreadListResponse,
     LiveChatCreateRequest,
@@ -44,8 +46,45 @@ class ChatRealtimeService:
         )
 
     @staticmethod
-    def _serialize_dm_msg(row: DmMessage) -> DmMessageResponse:
+    def _reel_previews(db: Session, rows: list[DmMessage], viewer_id: str) -> dict[str, DmReelPreview]:
+        """Previews for the reels shared in `rows`, keyed by video id.
+
+        A reel is left out when it was deleted or when `viewer_id` may not watch it (private
+        account, followers only, blocked), so a share never leaks a thumbnail or caption.
+        """
+        from app.services.feed_service import feed_service
+
+        video_ids = {r.content for r in rows if r.message_type == "reel" and r.content}
+        if not video_ids:
+            return {}
+        viewer = db.get(User, viewer_id)
+        videos = db.scalars(
+            select(Video).options(joinedload(Video.author)).where(Video.id.in_(video_ids))
+        ).all()
+        previews: dict[str, DmReelPreview] = {}
+        for video in videos:
+            try:
+                feed_service._ensure_can_view(db, video, viewer)
+            except AppError:
+                continue
+            author = video.author
+            previews[video.id] = DmReelPreview(
+                videoId=video.id,
+                thumbnailUrl=video.thumbnail_url,
+                caption=video.caption[:200],
+                authorId=video.author_id,
+                authorName=author.name if author else "Tivoo Creator",
+                authorUsername=author.username if author else "creator",
+                authorAvatar=author.avatar_url if author else "",
+            )
+        return previews
+
+    @staticmethod
+    def _serialize_dm_msg(
+        row: DmMessage, previews: dict[str, DmReelPreview] | None = None
+    ) -> DmMessageResponse:
         sender = row.sender
+        is_reel = row.message_type == "reel"
         return DmMessageResponse(
             id=row.id,
             conversationId=row.conversation_id,
@@ -55,8 +94,9 @@ class ChatRealtimeService:
             senderUsername=sender.username if sender else "creator",
             senderAvatar=sender.avatar_url if sender else "",
             messageType=row.message_type,
-            content=row.content,
-            mediaUrl=row.media_url,
+            content="Shared a reel" if is_reel else row.content,
+            mediaUrl=None if is_reel else row.media_url,
+            reel=(previews or {}).get(row.content) if is_reel else None,
             isRead=row.is_read,
             readAt=row.read_at,
             createdAt=row.created_at,
@@ -168,17 +208,35 @@ class ChatRealtimeService:
         if settings_service.is_blocked(db, sender.id, recipient.id):
             raise ForbiddenError("You can't message this user")
 
+        shared_video: Video | None = None
+        if payload.messageType == "reel":
+            from app.services.feed_service import feed_service
+
+            # Raises unless the sender may watch it; the recipient's access is checked when shown.
+            shared_video = feed_service._get_viewable_video(db, (payload.videoId or "").strip(), sender)
+            if not shared_video.allow_share and shared_video.author_id != sender.id:
+                raise ForbiddenError("The creator turned off sharing for this reel")
+
         conv = self._get_or_create_conversation(db, sender.id, recipient.id)
         now = utc_now()
-        clean_text = payload.content.strip()
+        if shared_video is not None:
+            # The video id is stored as the content; the preview is built when the message is read.
+            stored_content = shared_video.id
+            media_url = None
+            clean_text = "Sent a reel"
+            shared_video.shares_count += 1
+        else:
+            stored_content = payload.content.strip()
+            media_url = payload.mediaUrl.strip() if payload.mediaUrl else None
+            clean_text = stored_content
 
         msg = DmMessage(
             conversation_id=conv.id,
             sender_id=sender.id,
             recipient_id=recipient.id,
             message_type=payload.messageType,
-            content=clean_text,
-            media_url=payload.mediaUrl.strip() if payload.mediaUrl else None,
+            content=stored_content,
+            media_url=media_url,
             created_at=now,
         )
         db.add(msg)
@@ -191,17 +249,17 @@ class ChatRealtimeService:
             .options(joinedload(DmMessage.sender))
             .where(DmMessage.id == msg.id)
         )
-        serialized = self._serialize_dm_msg(loaded)
-        event_data = serialized.model_dump(mode="json")
+        serialized = self._serialize_dm_msg(loaded, self._reel_previews(db, [loaded], sender.id))
+        for_recipient = self._serialize_dm_msg(loaded, self._reel_previews(db, [loaded], recipient.id))
 
-        realtime_hub.send_to_user_sync(recipient.id, "dm_message", event_data)
-        realtime_hub.send_to_user_sync(sender.id, "dm_message", event_data)
+        realtime_hub.send_to_user_sync(recipient.id, "dm_message", for_recipient.model_dump(mode="json"))
+        realtime_hub.send_to_user_sync(sender.id, "dm_message", serialized.model_dump(mode="json"))
         notification_service.notify_dm_received(
             db=db,
             sender=sender,
             recipient_id=recipient.id,
             conversation_id=conv.id,
-            preview_text=clean_text,
+            preview_text="Sent you a reel" if shared_video is not None else clean_text,
         )
         return serialized
 
@@ -333,9 +391,10 @@ class ChatRealtimeService:
             ).all()
         )
         rows.reverse()
+        previews = self._reel_previews(db, rows, user.id)
         return DmThreadListResponse(
             conversationId=conv.id,
-            messages=[self._serialize_dm_msg(r) for r in rows],
+            messages=[self._serialize_dm_msg(r, previews) for r in rows],
             total=total,
             page=page,
             pageSize=page_size,

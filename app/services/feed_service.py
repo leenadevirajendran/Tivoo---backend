@@ -1,5 +1,6 @@
 from __future__ import annotations
 from collections.abc import Callable
+import hashlib
 import logging
 from pathlib import Path
 import shutil
@@ -50,6 +51,30 @@ class FeedService:
         follow_boost = 1.25 if is_following_author else 1.0
         ready_boost = 1.1 if video.transcoding_status == "ready" else 0.9
         return round((engagement / decay) * follow_boost * ready_boost, 4)
+
+    # Your own reel stays first for this long after posting, like Instagram shows your new post.
+    OWN_FRESH_PIN_MINUTES = 15
+    # Reels newer than this get extra reach so new uploads surface on the next refresh.
+    FRESH_WINDOW_HOURS = 24.0
+
+    def _rank_for_you(
+        self, video: Video, is_following_author: bool, viewer_id: str | None, seed: str | None
+    ) -> float:
+        """Engagement score plus a freshness boost and a per-refresh shuffle.
+
+        `seed` changes on every pull-to-refresh, so the order is mixed each time, but stays the
+        same while paging through one refresh so no reel is skipped or repeated.
+        """
+        score = self._compute_algorithm_score(video, is_following_author)
+        age_hours = max(0.0, (utc_now() - video.created_at).total_seconds() / 3600.0)
+        if viewer_id and video.author_id == viewer_id and age_hours * 60 < self.OWN_FRESH_PIN_MINUTES:
+            return 1_000_000.0 - age_hours
+        if age_hours < self.FRESH_WINDOW_HOURS:
+            score *= 1.0 + 1.5 * (1.0 - age_hours / self.FRESH_WINDOW_HOURS)
+        if seed:
+            digest = hashlib.sha256(f"{seed}:{video.id}".encode()).digest()
+            score *= 0.6 + 0.8 * (int.from_bytes(digest[:4], "big") / 0xFFFFFFFF)
+        return round(score, 4)
 
     def _serialize_video(
         self,
@@ -400,6 +425,7 @@ class FeedService:
         category: str | None = None,
         query_text: str | None = None,
         author_id: str | None = None,
+        seed: str | None = None,
     ) -> FeedListResponse:
         followed_rows: list[str] = []
         if viewer:
@@ -495,13 +521,15 @@ class FeedService:
 
         scored: list[tuple[float, Video]] = []
         for vid in candidates:
-            if feed_type == "following":
+            if feed_type == "following" or author_id:
                 score = float(vid.created_at.timestamp())
             else:
-                score = self._compute_algorithm_score(vid, vid.author_id in followed_set)
+                score = self._rank_for_you(
+                    vid, vid.author_id in followed_set, viewer.id if viewer else None, seed
+                )
             scored.append((score, vid))
 
-        if feed_type == "for_you":
+        if feed_type == "for_you" and not author_id:
             scored.sort(key=lambda item: (item[0], item[1].created_at), reverse=True)
         else:
             scored.sort(key=lambda item: item[1].created_at, reverse=True)

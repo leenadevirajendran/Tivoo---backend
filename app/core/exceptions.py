@@ -1,5 +1,6 @@
 from __future__ import annotations
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -69,12 +70,13 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
-        errors = exc.errors()
+        # Errors raised inside validators carry the exception object, which JSON can't encode.
+        errors = jsonable_encoder(exc.errors(), custom_encoder={Exception: str})
         first_msg = "Validation error"
         if errors:
             first = errors[0]
             loc = ".".join(str(part) for part in first.get("loc", []) if part != "body")
-            msg = first.get("msg", "Invalid input")
+            msg = str(first.get("msg", "Invalid input")).removeprefix("Value error, ")
             first_msg = f"{loc}: {msg}" if loc else msg
         return JSONResponse(
             status_code=422,

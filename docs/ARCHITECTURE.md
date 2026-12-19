@@ -186,7 +186,7 @@ The backend tracks **26 MySQL InnoDB tables** (`utf8mb4_unicode_ci`) organized i
 | `POST` | `/api/videos/{video_id}/view` | Public | Increments `videos.views_count`. |
 | `GET` | `/api/videos/{video_id}/comments` | Optional | Lists comments for a reel ordered newest-first. |
 | `POST` | `/api/videos/{video_id}/comments` | Bearer | Adds a top-level comment or reply (`parent_comment_id`). |
-| `GET` | `/api/feed/for-you` | Optional | Algorithmic For You feed (scored by engagement, recency, and creator affinity). |
+| `GET` | `/api/feed/for-you` | Optional | For You feed: engagement, recency and follows, reels under 24 h boosted, your own reel pinned first for 15 min. Pass a new random `seed` on each refresh to mix the order, and the same seed for every page of it. |
 | `GET` | `/api/feed/following` | Bearer | Chronological feed of reels from accounts the current user follows. |
 | `DELETE` | `/api/comments/{comment_id}` | Bearer | Deletes a comment (allowed for comment author or video owner). |
 | `POST` | `/api/comments/{comment_id}/like` | Bearer | Toggles like state on a comment in `comment_likes`. |
@@ -311,7 +311,7 @@ The backend tracks **26 MySQL InnoDB tables** (`utf8mb4_unicode_ci`) organized i
 | `POST` | `/api/chat/live/{room_id}/messages` | Bearer | Saves a live chat/barrage message in MySQL and broadcasts via `/ws/live/{room_id}`. |
 | `GET` | `/api/dm/conversations` | Bearer | Lists the user's DM inbox threads ordered by `last_message_at`. |
 | `GET` | `/api/dm/with/{peer_id}/messages` | Bearer | Fetches paginated DM history with `peer_id` and marks incoming messages read. |
-| `POST` | `/api/dm/with/{peer_id}/messages` | Bearer | Persists DM, pushes via `/ws/dm`, and dispatches an FCM notification. |
+| `POST` | `/api/dm/with/{peer_id}/messages` | Bearer | Persists DM, pushes via `/ws/dm`, and dispatches an FCM notification. `messageType: "reel"` with `videoId` shares a reel the sender can watch (refused if the creator turned sharing off); replies carry a `reel` preview only for viewers allowed to watch it. |
 | `POST` | `/api/dm/conversations/{conversation_id}/read` | Bearer | Marks all unread incoming messages in a conversation as read. |
 
 #### Endpoints — Real-Time WebSockets (`ws_router`)
