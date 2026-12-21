@@ -64,5 +64,40 @@ curl http://72.62.66.99/api/health
 
 ---
 
+## LiveKit and HTTPS (live video)
+
+Live video runs on a self-hosted LiveKit server on this same VPS.
+
+| Name | Points to | Serves |
+|---|---|---|
+| `live.tivoo.in` | `72.62.66.99` (GoDaddy DNS, A record) | LiveKit (`wss://live.tivoo.in`) via nginx -> `127.0.0.1:7880` |
+| `api.tivoo.in` | `72.62.66.99` (GoDaddy DNS, A record) | The API over HTTPS (same backend as `http://72.62.66.99`) |
+
+Files on the server:
+- `/usr/local/bin/livekit-server` (installed with `curl -sSL https://get.livekit.io | bash`)
+- `/etc/livekit/livekit.yaml` (mode 600; holds the API key and secret; webhook to
+  `http://127.0.0.1:8000/api/live/livekit/webhook`)
+- `/etc/systemd/system/livekit.service` (copy of `deploy/livekit.service`)
+- `/etc/nginx/sites-available/livekit` (copy of `deploy/nginx-livekit.conf`, plus certbot's 443 block)
+- `/etc/nginx/sites-available/tivoo` (`deploy/nginx-tivoo.conf` followed by `deploy/nginx-api-tivoo.conf`)
+- Certificate for both names: `/etc/letsencrypt/live/live.tivoo.in/` (renews automatically)
+
+Backend `.env`: `LIVE_MEDIA_PROVIDER=livekit`, `LIVEKIT_URL=wss://live.tivoo.in`,
+`LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (the same pair as in `livekit.yaml`).
+
+To make a new key pair without ever printing the secret, generate it into shell variables and
+write both `livekit.yaml` and `.env` in one go, then `systemctl restart livekit tivoo-api`.
+
+Checks:
+```bash
+systemctl is-active livekit && curl -s http://127.0.0.1:7880   # active / OK
+curl -s https://live.tivoo.in                                    # OK
+curl -s https://api.tivoo.in/api/health                          # livekitConfigured: true
+```
+
+> Never run `certbot --nginx -d api.tivoo.in` against the `tivoo` site again: certbot rewrites
+> the IP block. Renewal (`certbot renew`) is safe.
+
 ## Hostinger Firewall Check
 In Hostinger hPanel -> **Security -> Firewall**, ensure inbound TCP ports **22** (SSH), **80** (HTTP), and **443** (HTTPS) are allowed.
+For live video also allow **TCP 7881** and **UDP 50000-60000**. Do not open 7880 (nginx proxies it).
