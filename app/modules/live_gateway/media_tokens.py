@@ -79,6 +79,7 @@ def issue_livekit_token(
     identity: str,
     display_name: str,
     can_publish: bool,
+    can_publish_data: bool | None = None,
 ) -> IssuedRtcCredentials:
     """Sign a real LiveKit AccessToken JWT using LIVEKIT_API_KEY and LIVEKIT_API_SECRET."""
     settings = get_settings()
@@ -104,7 +105,8 @@ def issue_livekit_token(
             "room": room_key,
             "canPublish": can_publish,
             "canSubscribe": True,
-            "canPublishData": True,
+            # Viewers only watch: they may not push video, audio or data into the room.
+            "canPublishData": can_publish if can_publish_data is None else can_publish_data,
         },
     }
     token = jwt.encode(claims, api_secret, algorithm="HS256")
@@ -184,7 +186,7 @@ def issue_rtc_credentials(
     can_publish: bool,
 ) -> IssuedRtcCredentials:
     if provider == "livekit":
-        return issue_livekit_token(room_key, identity, display_name, can_publish)
+        return issue_livekit_token(room_key, identity, display_name, can_publish, can_publish)
     if provider == "agora":
         return issue_agora_rtc_token(room_key, identity, can_publish)
     # Pure RTMP ingest / LL-HLS playback requires no client RTC token

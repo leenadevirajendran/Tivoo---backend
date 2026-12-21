@@ -38,6 +38,11 @@ class LiveRoom(Base):
     allow_chat: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     allow_gifts: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     allow_pk: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Colour filter or frame the host picked; every viewer's app applies the same one.
+    # Existing MySQL tables need: ALTER TABLE live_rooms ADD COLUMN active_filter VARCHAR(40) NOT NULL DEFAULT 'none';
+    active_filter: Mapped[str] = mapped_column(
+        String(40), default="none", server_default="none", nullable=False
+    )
 
     viewer_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     peak_viewers: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -72,3 +77,25 @@ class LiveParticipant(Base):
     joined_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
     last_heartbeat_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
     left_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class LiveRoomBan(Base):
+    """A viewer the host removed from one live room; they cannot rejoin or comment in it."""
+
+    __tablename__ = "live_room_bans"
+    __table_args__ = (
+        UniqueConstraint("room_id", "user_id", name="uq_live_room_ban"),
+        MYSQL_TABLE_ARGS,
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    room_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("live_rooms.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    banned_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)

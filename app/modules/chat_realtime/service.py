@@ -19,7 +19,7 @@ from app.modules.chat_realtime.schemas import (
     LiveChatListResponse,
     LiveChatMessageResponse,
 )
-from app.modules.live_gateway.models import LiveRoom
+from app.modules.live_gateway.models import LiveRoom, LiveRoomBan
 from app.modules.notifications_fcm.service import notification_service
 from app.realtime.connection_manager import realtime_hub
 from app.services.settings_service import settings_service
@@ -119,6 +119,12 @@ class ChatRealtimeService:
                 raise ForbiddenError("You can't chat in this live room")
             if not settings_service.get_preferences(db, room.host_id).liveAllowComments:
                 raise ForbiddenError("The host has turned off live comments")
+            if db.scalar(
+                select(LiveRoomBan.id).where(
+                    and_(LiveRoomBan.room_id == room.id, LiveRoomBan.user_id == sender.id)
+                )
+            ):
+                raise ForbiddenError("The host removed you from this live")
 
         msg = LiveChatMessage(
             room_id=room.id,

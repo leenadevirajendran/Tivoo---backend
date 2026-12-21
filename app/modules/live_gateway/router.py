@@ -1,13 +1,15 @@
 from __future__ import annotations
+import json
 from pathlib import Path
 from typing import Literal
 import uuid
 
-from fastapi import APIRouter, Depends, File, Header, Query, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi import APIRouter, Depends, File, Header, Query, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import BadRequestError
-from app.core.security import get_current_user
+from app.core.exceptions import BadRequestError, UnauthorizedError
+from app.core.security import get_current_user, get_optional_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.modules.live_gateway.schemas import (
@@ -15,9 +17,16 @@ from app.modules.live_gateway.schemas import (
     LiveRoomCreatedResponse,
     LiveRoomListResponse,
     LiveRoomResponse,
+    LiveRoomSettingsResponse,
+    LiveRoomSettingsUpdate,
+    LiveSummaryResponse,
+    LiveViewerListResponse,
+    PinLiveMessageRequest,
+    PinLiveMessageResponse,
     RtcTokenResponse,
     RtmpWebhookRequest,
 )
+from app.modules.live_gateway import livekit_admin
 from app.modules.live_gateway.service import live_gateway_service
 from app.services.storage_service import storage_service
 
@@ -31,9 +40,10 @@ def list_live_rooms(
     q: str | None = Query(default=None, max_length=100),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=50),
+    current_user: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ) -> LiveRoomListResponse:
-    """List real live/scheduled stream rooms from MySQL."""
+    """List live rooms. Signed in: people you follow come first and blocked people are hidden."""
     return live_gateway_service.list_rooms(
         db=db,
         status_filter=status_filter,
@@ -41,6 +51,7 @@ def list_live_rooms(
         q=q,
         page=page,
         page_size=page_size,
+        viewer_id=current_user.id if current_user else None,
     )
 
 
@@ -153,6 +164,76 @@ def like_live_room(
 ) -> dict[str, int | str]:
     """Record a real heart tap on the live stream and broadcast via WebSocket."""
     return live_gateway_service.like_room(db, current_user, room_id)
+
+
+@router.patch("/rooms/{room_id}/settings", response_model=LiveRoomSettingsResponse)
+def update_live_room_settings(
+    room_id: str,
+    payload: LiveRoomSettingsUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LiveRoomSettingsResponse:
+    """Host only: turn comments on/off or change the filter everyone sees."""
+    return live_gateway_service.update_settings(db, current_user, room_id, payload)
+
+
+@router.post("/rooms/{room_id}/pin", response_model=PinLiveMessageResponse)
+def pin_live_message(
+    room_id: str,
+    payload: PinLiveMessageRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PinLiveMessageResponse:
+    """Host only: pin a comment for everyone, or unpin with messageId null."""
+    return live_gateway_service.pin_message(db, current_user, room_id, payload.messageId)
+
+
+@router.get("/rooms/{room_id}/viewers", response_model=LiveViewerListResponse)
+def list_live_viewers(
+    room_id: str,
+    limit: int = Query(default=100, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LiveViewerListResponse:
+    """People watching right now."""
+    return live_gateway_service.list_viewers(db, current_user, room_id, limit=limit)
+
+
+@router.post("/rooms/{room_id}/viewers/{user_id}/remove")
+def remove_live_viewer(
+    room_id: str,
+    user_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, int | str]:
+    """Host only: remove a viewer from this live. The host is taken from the token."""
+    return live_gateway_service.remove_viewer(db, current_user, room_id, user_id)
+
+
+@router.get("/rooms/{room_id}/summary", response_model=LiveSummaryResponse)
+def get_live_summary(
+    room_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LiveSummaryResponse:
+    """Host only: duration, peak and total viewers, likes, comments and new followers."""
+    return live_gateway_service.get_summary(db, current_user, room_id)
+
+
+@router.post("/livekit/webhook")
+async def livekit_webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, str]:
+    """Called by our LiveKit server when people connect or disconnect. Signed with the API secret."""
+    body = await request.body()
+    if not livekit_admin.verify_webhook(body, request.headers.get("authorization", "")):
+        raise UnauthorizedError("Invalid LiveKit webhook signature")
+    try:
+        event = json.loads(body)
+    except ValueError as exc:
+        raise BadRequestError("Invalid webhook body") from exc
+    if not isinstance(event, dict):
+        raise BadRequestError("Invalid webhook body")
+    result = await run_in_threadpool(live_gateway_service.handle_livekit_event, db, event)
+    return {"result": result}
 
 
 @router.post("/rtmp/webhook", response_model=LiveRoomResponse)

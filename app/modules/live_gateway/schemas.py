@@ -2,7 +2,26 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app.modules.chat_realtime.schemas import LiveChatMessageResponse
+
+# Filters the app knows how to draw. The host picks one; viewers apply the same one.
+# Keep in step with LiveFilter in lib/features/broadcast/domain/models/live_filter.dart.
+LIVE_FILTER_IDS: tuple[str, ...] = (
+    "none",
+    "warm",
+    "cool",
+    "vintage",
+    "mono",
+    "glow",
+    "soft",
+    "frame_gold",
+    "frame_neon",
+)
+LiveFilterId = Literal[
+    "none", "warm", "cool", "vintage", "mono", "glow", "soft", "frame_gold", "frame_neon"
+]
 
 
 class CreateLiveRoomRequest(BaseModel):
@@ -33,6 +52,7 @@ class LiveRoomResponse(BaseModel):
     allowChat: bool
     allowGifts: bool
     allowPk: bool
+    activeFilter: str = "none"
     viewerCount: int
     peakViewers: int
     likesCount: int
@@ -40,6 +60,7 @@ class LiveRoomResponse(BaseModel):
     startedAt: datetime | None = None
     endedAt: datetime | None = None
     createdAt: datetime
+    pinnedMessage: LiveChatMessageResponse | None = None
 
 
 class LiveRoomCreatedResponse(LiveRoomResponse):
@@ -74,3 +95,64 @@ class RtmpWebhookRequest(BaseModel):
     action: Literal["on_publish", "on_done"]
     roomKey: str = Field(..., min_length=3, max_length=64)
     streamKey: str = Field(..., min_length=8, max_length=128)
+
+
+class LiveRoomSettingsUpdate(BaseModel):
+    """Host-only switches that change during a live. Fields left out stay as they are."""
+
+    allowChat: bool | None = None
+    activeFilter: LiveFilterId | None = None
+
+    @model_validator(mode="after")
+    def _at_least_one(self) -> "LiveRoomSettingsUpdate":
+        if self.allowChat is None and self.activeFilter is None:
+            raise ValueError("Send allowChat or activeFilter")
+        return self
+
+
+class LiveRoomSettingsResponse(BaseModel):
+    roomId: str
+    allowChat: bool
+    activeFilter: str
+
+
+class PinLiveMessageRequest(BaseModel):
+    """messageId of a comment in this room, or null to unpin."""
+
+    messageId: str | None = Field(default=None, max_length=36)
+
+
+class PinLiveMessageResponse(BaseModel):
+    roomId: str
+    pinnedMessage: LiveChatMessageResponse | None = None
+
+
+class LiveViewerResponse(BaseModel):
+    userId: str
+    name: str
+    username: str
+    avatarUrl: str = ""
+    isVerified: bool = False
+    joinedAt: datetime
+
+
+class LiveViewerListResponse(BaseModel):
+    roomId: str
+    viewerCount: int
+    viewers: list[LiveViewerResponse]
+
+
+class LiveSummaryResponse(BaseModel):
+    """End-of-live numbers for the host."""
+
+    roomId: str
+    status: str
+    durationSeconds: int
+    peakViewers: int
+    totalViewers: int
+    likesCount: int
+    commentsCount: int
+    newFollowers: int
+    totalGiftsDiamonds: int
+    startedAt: datetime | None = None
+    endedAt: datetime | None = None

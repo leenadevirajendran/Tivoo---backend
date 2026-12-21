@@ -200,23 +200,30 @@ The backend tracks **26 MySQL InnoDB tables** (`utf8mb4_unicode_ci`) organized i
 
 | Table | Purpose & Key Columns |
 |---|---|
-| `live_rooms` | Live stream room session: `id`, `host_id` (FK -> `users.id`), `room_key` (unique), `title`, `category`, `cover_url`, `provider` (`livekit` \| `agora` \| `rtmp`), `status` (`scheduled` \| `live` \| `ended`), `stream_key_hash`, `stream_key_masked`, `rtmp_ingest_url`, `playback_hls_url`, toggles (`allow_chat`, `allow_gifts`, `allow_pk`), stats (`viewer_count`, `peak_viewers`, `likes_count`, `total_gifts_diamonds`), `started_at`, `ended_at`. |
+| `live_rooms` | Live stream room session: `id`, `host_id` (FK -> `users.id`), `room_key` (unique), `title`, `category`, `cover_url`, `provider` (`livekit` \| `agora` \| `rtmp`), `status` (`scheduled` \| `live` \| `ended`), `stream_key_hash`, `stream_key_masked`, `rtmp_ingest_url`, `playback_hls_url`, toggles (`allow_chat`, `allow_gifts`, `allow_pk`), `active_filter` (colour filter/frame everyone sees, default `none`), stats (`viewer_count`, `peak_viewers`, `likes_count`, `total_gifts_diamonds`), `started_at`, `ended_at`. |
 | `live_participants` | Active/historical room attendees (`uq_live_participant` on `room_id`, `user_id`): `role` (`host` \| `cohost` \| `viewer`), `is_active`, `joined_at`, `last_heartbeat_at`, `left_at`. |
+| `live_room_bans` | Viewers the host removed from one room (`uq_live_room_ban` on `room_id`, `user_id`): `banned_by` (the host, from the token), `created_at`. Banned users can't rejoin or comment in that room. |
 
 #### Endpoints (`/api/live`)
 | Method | Path | Auth | What It Does |
 |---|---|---|---|
-| `GET` | `/api/live/rooms` | Public | Lists live rooms filtered by `status_filter` (`live` \| `scheduled` \| `ended` \| `all`), `category`, `q`. |
+| `GET` | `/api/live/rooms` | Optional Bearer | Lists live rooms filtered by `status_filter` (`live` \| `scheduled` \| `ended` \| `all`), `category`, `q`. Signed in: hosts you follow first, blocked hosts hidden. |
 | `POST` | `/api/live/rooms/cover` | Bearer | Uploads custom stream cover image (`file`), returns `{"coverUrl": ...}`. |
 | `POST` | `/api/live/rooms` | Bearer | Creates a `live_rooms` row and returns unmasked RTMP stream key + ingest/playback URLs. |
-| `GET` | `/api/live/rooms/{room_id}` | Public | Gets room metadata, playback URL, and live viewer count. |
+| `GET` | `/api/live/rooms/{room_id}` | Public | Gets room metadata, playback URL, live viewer count, `activeFilter` and `pinnedMessage`. |
 | `POST` | `/api/live/rooms/{room_id}/start` | Bearer | Marks room `status = "live"` and triggers FCM "went live" push notifications to followers. |
 | `POST` | `/api/live/rooms/{room_id}/end` | Bearer | Ends broadcast (`status = "ended"`), closes participant sessions, broadcasts room-end event. |
 | `POST` | `/api/live/rooms/{room_id}/rotate-key` | Bearer | Generates a new private RTMP stream key for the room. |
 | `POST` | `/api/live/rooms/{room_id}/host-token` | Bearer | Issues publisher WebRTC token (LiveKit JWT or Agora 007) for the room host. |
-| `POST` | `/api/live/rooms/{room_id}/join` | Bearer | Marks viewer active in `live_participants`, increments `viewer_count`, returns subscriber RTC token / HLS URL. |
+| `POST` | `/api/live/rooms/{room_id}/join` | Bearer | Refuses blocked or removed users; marks viewer active in `live_participants`, updates `viewer_count`, returns a watch-only RTC token (no publish, no data). |
 | `POST` | `/api/live/rooms/{room_id}/leave` | Bearer | Marks viewer inactive and decrements `viewer_count`. |
 | `POST` | `/api/live/rooms/{room_id}/like` | Bearer | Increments room `likes_count` and broadcasts heart event over WebSocket. |
+| `PATCH` | `/api/live/rooms/{room_id}/settings` | Bearer (host) | `{allowChat?, activeFilter?}`: turn comments on/off, change the filter. Broadcasts `room_settings_updated`. |
+| `POST` | `/api/live/rooms/{room_id}/pin` | Bearer (host) | `{messageId \| null}`: pin one comment (or unpin). Broadcasts `live_pinned`. |
+| `GET` | `/api/live/rooms/{room_id}/viewers` | Bearer | People watching now (newest first, blocked people hidden). |
+| `POST` | `/api/live/rooms/{room_id}/viewers/{user_id}/remove` | Bearer (host) | Removes a viewer (adds `live_room_bans`, disconnects them from LiveKit). Broadcasts `viewer_removed`. |
+| `GET` | `/api/live/rooms/{room_id}/summary` | Bearer (host) | Duration, peak/total viewers, likes, comments, new followers, gift diamonds. |
+| `POST` | `/api/live/livekit/webhook` | LiveKit signature | LiveKit `participant_joined`/`participant_left`/`room_finished`; JWT signed with `LIVEKIT_API_SECRET` carrying the body's sha256. Keeps viewer counts true, broadcasts `host_connection`. |
 | `POST` | `/api/live/rtmp/webhook` | Header Secret | Receives Nginx-RTMP / SRS / MediaMTX `on_publish` and `on_done` hooks (verified via `X-Rtmp-Secret`). |
 
 ---

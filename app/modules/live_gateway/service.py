@@ -3,28 +3,37 @@ from datetime import datetime, timedelta
 import hmac
 import secrets
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import get_settings
 from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError
 from app.core.security import utc_now, verify_secret_value
-from app.models.user import User
+from app.models.user import Follow, User
+from app.modules.chat_realtime.models import LiveChatMessage
+from app.modules.live_gateway import livekit_admin
 from app.modules.live_gateway.media_tokens import (
     build_rtmp_urls,
     generate_stream_key,
     issue_rtc_credentials,
 )
-from app.modules.live_gateway.models import LiveParticipant, LiveRoom
+from app.modules.live_gateway.models import LiveParticipant, LiveRoom, LiveRoomBan
 from app.modules.live_gateway.schemas import (
     CreateLiveRoomRequest,
     LiveRoomCreatedResponse,
     LiveRoomListResponse,
     LiveRoomResponse,
+    LiveRoomSettingsResponse,
+    LiveRoomSettingsUpdate,
+    LiveSummaryResponse,
+    LiveViewerListResponse,
+    LiveViewerResponse,
+    PinLiveMessageResponse,
     RtcTokenResponse,
 )
 from app.modules.notifications_fcm.service import notification_service
 from app.realtime.connection_manager import realtime_hub
+from app.services.settings_service import settings_service
 
 
 class LiveGatewayService:
@@ -51,6 +60,7 @@ class LiveGatewayService:
             allowChat=room.allow_chat,
             allowGifts=room.allow_gifts,
             allowPk=room.allow_pk,
+            activeFilter=room.active_filter or "none",
             viewerCount=room.viewer_count,
             peakViewers=room.peak_viewers,
             likesCount=room.likes_count,
@@ -172,6 +182,8 @@ class LiveGatewayService:
         for row in active_rows:
             row.is_active = False
             row.left_at = now
+        if room.provider == "livekit":
+            livekit_admin.close_room(room.room_key)
 
     def end_room(self, db: Session, host: User, room_id: str) -> LiveRoomResponse:
         room = self._require_host_room(db, host, room_id)
@@ -265,6 +277,11 @@ class LiveGatewayService:
             raise NotFoundError("Live room not found")
         if room.status == "ended":
             raise BadRequestError("This live stream has ended")
+        if room.host_id != user.id:
+            if settings_service.is_blocked(db, user.id, room.host_id):
+                raise ForbiddenError("This live stream isn't available")
+            if self._is_banned(db, room.id, user.id):
+                raise ForbiddenError("The host removed you from this live")
 
         role = "host" if room.host_id == user.id else "viewer"
         existing = db.scalar(
@@ -290,20 +307,7 @@ class LiveGatewayService:
             )
 
         db.flush()
-        active_viewers = int(
-            db.scalar(
-                select(func.count())
-                .select_from(LiveParticipant)
-                .where(
-                    and_(
-                        LiveParticipant.room_id == room.id,
-                        LiveParticipant.is_active.is_(True),
-                        LiveParticipant.role != "host",
-                    )
-                )
-            )
-            or 0
-        )
+        active_viewers = self._count_active_viewers(db, room.id)
         room.viewer_count = active_viewers
         if active_viewers > room.peak_viewers:
             room.peak_viewers = active_viewers
@@ -350,20 +354,7 @@ class LiveGatewayService:
             participant.left_at = utc_now()
             db.flush()
 
-        active_viewers = int(
-            db.scalar(
-                select(func.count())
-                .select_from(LiveParticipant)
-                .where(
-                    and_(
-                        LiveParticipant.room_id == room.id,
-                        LiveParticipant.is_active.is_(True),
-                        LiveParticipant.role != "host",
-                    )
-                )
-            )
-            or 0
-        )
+        active_viewers = self._count_active_viewers(db, room.id)
         room.viewer_count = active_viewers
         db.commit()
 
@@ -395,8 +386,21 @@ class LiveGatewayService:
         q: str | None = None,
         page: int = 1,
         page_size: int = 20,
+        viewer_id: str | None = None,
     ) -> LiveRoomListResponse:
         conditions = []
+        followed: list[str] = []
+        if viewer_id:
+            hidden = settings_service.blocked_ids(db, viewer_id)
+            if hidden:
+                conditions.append(LiveRoom.host_id.not_in(hidden))
+            followed = list(
+                db.scalars(
+                    select(Follow.following_id).where(
+                        and_(Follow.follower_id == viewer_id, Follow.status == "following")
+                    )
+                ).all()
+            )
         if status_filter != "all":
             conditions.append(LiveRoom.status == status_filter)
         if category and category.strip().lower() != "all":
@@ -413,7 +417,12 @@ class LiveGatewayService:
                 select(LiveRoom)
                 .options(joinedload(LiveRoom.host))
                 .where(*conditions)
-                .order_by(LiveRoom.viewer_count.desc(), LiveRoom.created_at.desc())
+                .order_by(
+                    # People you follow first, like Instagram's live row; then the busiest rooms.
+                    *([case((LiveRoom.host_id.in_(followed), 0), else_=1)] if followed else []),
+                    LiveRoom.viewer_count.desc(),
+                    LiveRoom.created_at.desc(),
+                )
                 .offset((page - 1) * page_size)
                 .limit(page_size)
             ).all()
@@ -432,7 +441,11 @@ class LiveGatewayService:
         )
         if not room:
             raise NotFoundError("Live room not found")
-        return self._serialize_room(room)
+        result = self._serialize_room(room)
+        pinned = self._pinned_message(db, room.id)
+        if pinned is not None:
+            result.pinnedMessage = self._serialize_chat(pinned)
+        return result
 
     def handle_rtmp_webhook(
         self,
@@ -458,6 +471,296 @@ class LiveGatewayService:
         if action == "on_publish":
             return self.start_room(db, room.host, room.id)
         return self.end_room(db, room.host, room.id)
+
+    # ── Host controls during a live ─────────────────────────────────────────
+
+    def update_settings(
+        self, db: Session, host: User, room_id: str, payload: LiveRoomSettingsUpdate
+    ) -> LiveRoomSettingsResponse:
+        """Turn comments on/off or change the filter; every open app hears room_settings_updated."""
+        room = self._require_host_room(db, host, room_id)
+        if room.status == "ended":
+            raise BadRequestError("This live stream has ended")
+        if payload.allowChat is not None:
+            room.allow_chat = payload.allowChat
+        if payload.activeFilter is not None:
+            room.active_filter = payload.activeFilter
+        db.commit()
+        result = LiveRoomSettingsResponse(
+            roomId=room.id,
+            allowChat=room.allow_chat,
+            activeFilter=room.active_filter or "none",
+        )
+        realtime_hub.broadcast_room_sync(room.id, "room_settings_updated", result.model_dump())
+        return result
+
+    def remove_viewer(self, db: Session, host: User, room_id: str, user_id: str) -> dict[str, int | str]:
+        """Take a viewer out of this live; they can't rejoin or comment in it."""
+        room = self._require_host_room(db, host, room_id)
+        if user_id == host.id:
+            raise BadRequestError("You can't remove yourself")
+        if not db.get(User, user_id):
+            raise NotFoundError("User not found")
+        if not self._is_banned(db, room.id, user_id):
+            db.add(LiveRoomBan(room_id=room.id, user_id=user_id, banned_by=host.id))
+        participant = db.scalar(
+            select(LiveParticipant).where(
+                and_(LiveParticipant.room_id == room.id, LiveParticipant.user_id == user_id)
+            )
+        )
+        if participant and participant.is_active:
+            participant.is_active = False
+            participant.left_at = utc_now()
+        db.flush()
+        room.viewer_count = self._count_active_viewers(db, room.id)
+        db.commit()
+
+        if room.provider == "livekit":
+            livekit_admin.remove_participant(room.room_key, user_id)
+        realtime_hub.broadcast_room_sync(
+            room.id, "viewer_removed", {"roomId": room.id, "userId": user_id}
+        )
+        realtime_hub.broadcast_room_sync(
+            room.id,
+            "viewer_count_updated",
+            {"roomId": room.id, "viewerCount": room.viewer_count},
+        )
+        return {"roomId": room.id, "userId": user_id, "viewerCount": room.viewer_count}
+
+    def pin_message(
+        self, db: Session, host: User, room_id: str, message_id: str | None
+    ) -> PinLiveMessageResponse:
+        """Pin one comment to the top for everyone (null unpins). Only one is pinned at a time."""
+        room = self._require_host_room(db, host, room_id)
+        if room.status == "ended":
+            raise BadRequestError("This live stream has ended")
+        target: LiveChatMessage | None = None
+        if message_id:
+            target = db.scalar(
+                select(LiveChatMessage).where(
+                    and_(LiveChatMessage.id == message_id, LiveChatMessage.room_id == room.id)
+                )
+            )
+            if target is None or target.message_type == "heart":
+                raise NotFoundError("Comment not found in this live")
+        current = self._pinned_message(db, room.id)
+        if current is not None and current is not target:
+            current.is_pinned = False
+        if target is not None:
+            target.is_pinned = True
+        db.commit()
+
+        pinned = self._serialize_chat(target) if target is not None else None
+        result = PinLiveMessageResponse(roomId=room.id, pinnedMessage=pinned)
+        realtime_hub.broadcast_room_sync(room.id, "live_pinned", result.model_dump(mode="json"))
+        return result
+
+    def list_viewers(self, db: Session, viewer: User, room_id: str, limit: int = 100) -> LiveViewerListResponse:
+        """People watching right now, newest first; blocked people are left out for the asker."""
+        room = db.get(LiveRoom, room_id)
+        if not room:
+            raise NotFoundError("Live room not found")
+        if room.host_id != viewer.id and settings_service.is_blocked(db, viewer.id, room.host_id):
+            raise ForbiddenError("This live stream isn't available")
+        hidden = settings_service.blocked_ids(db, viewer.id)
+        conditions = [
+            LiveParticipant.room_id == room.id,
+            LiveParticipant.is_active.is_(True),
+            LiveParticipant.role != "host",
+        ]
+        if hidden:
+            conditions.append(LiveParticipant.user_id.not_in(hidden))
+        rows = db.execute(
+            select(LiveParticipant, User)
+            .join(User, User.id == LiveParticipant.user_id)
+            .where(and_(*conditions))
+            .order_by(LiveParticipant.joined_at.desc())
+            .limit(limit)
+        ).all()
+        return LiveViewerListResponse(
+            roomId=room.id,
+            viewerCount=room.viewer_count,
+            viewers=[
+                LiveViewerResponse(
+                    userId=user.id,
+                    name=user.name,
+                    username=user.username,
+                    avatarUrl=user.avatar_url or "",
+                    isVerified=bool(user.is_verified),
+                    joinedAt=participant.joined_at,
+                )
+                for participant, user in rows
+            ],
+        )
+
+    def get_summary(self, db: Session, host: User, room_id: str) -> LiveSummaryResponse:
+        """End-of-live numbers, worked out from what is already stored."""
+        room = self._require_host_room(db, host, room_id)
+        start = room.started_at
+        end = room.ended_at or utc_now()
+        duration = int((end - start).total_seconds()) if start else 0
+
+        total_viewers = int(
+            db.scalar(
+                select(func.count(func.distinct(LiveParticipant.user_id))).where(
+                    and_(LiveParticipant.room_id == room.id, LiveParticipant.role != "host")
+                )
+            )
+            or 0
+        )
+        comments = int(
+            db.scalar(
+                select(func.count()).select_from(LiveChatMessage).where(
+                    and_(
+                        LiveChatMessage.room_id == room.id,
+                        LiveChatMessage.message_type.in_(("chat", "barrage")),
+                    )
+                )
+            )
+            or 0
+        )
+        new_followers = 0
+        if start:
+            followed_at = func.coalesce(Follow.followed_at, Follow.created_at)
+            new_followers = int(
+                db.scalar(
+                    select(func.count()).select_from(Follow).where(
+                        and_(
+                            Follow.following_id == host.id,
+                            Follow.status == "following",
+                            followed_at >= start,
+                            followed_at <= end,
+                        )
+                    )
+                )
+                or 0
+            )
+        return LiveSummaryResponse(
+            roomId=room.id,
+            status=room.status,
+            durationSeconds=max(duration, 0),
+            peakViewers=room.peak_viewers,
+            totalViewers=total_viewers,
+            likesCount=room.likes_count,
+            commentsCount=comments,
+            newFollowers=new_followers,
+            totalGiftsDiamonds=room.total_gifts_diamonds,
+            startedAt=room.started_at,
+            endedAt=room.ended_at,
+        )
+
+    # ── LiveKit webhooks ────────────────────────────────────────────────────
+
+    def handle_livekit_event(self, db: Session, event: dict) -> str:
+        """Keep MySQL in step with who is really connected to the video room.
+
+        participant_joined / participant_left fix viewer counts when an app is killed without
+        calling /leave. When the host drops, viewers see "reconnecting" (host_connection); the
+        heartbeat cleanup ends the room if the host doesn't return within 90 seconds.
+        """
+        kind = str(event.get("event") or "")
+        room_key = str((event.get("room") or {}).get("name") or "")
+        if not room_key:
+            return "ignored"
+        room = db.scalar(select(LiveRoom).where(LiveRoom.room_key == room_key).with_for_update())
+        if room is None or room.status == "ended":
+            return "ignored"
+
+        if kind == "room_finished":
+            if room.status == "live":
+                now = utc_now()
+                self._finalize_room_ended(db, room, now)
+                db.commit()
+                realtime_hub.broadcast_room_sync(
+                    room.id, "room_ended", {"roomId": room.id, "endedAt": now.isoformat()}
+                )
+                return "ended"
+            return "ignored"
+
+        if kind not in ("participant_joined", "participant_left"):
+            return "ignored"
+        identity = str((event.get("participant") or {}).get("identity") or "")
+        if not identity:
+            return "ignored"
+        joined = kind == "participant_joined"
+
+        if identity == room.host_id:
+            if joined:
+                room.last_heartbeat_at = utc_now()
+                db.commit()
+            realtime_hub.broadcast_room_sync(
+                room.id, "host_connection", {"roomId": room.id, "connected": joined}
+            )
+            return "host"
+
+        participant = db.scalar(
+            select(LiveParticipant).where(
+                and_(LiveParticipant.room_id == room.id, LiveParticipant.user_id == identity)
+            )
+        )
+        # Only people who joined through our API (and weren't removed) are counted.
+        if participant is None or (joined and self._is_banned(db, room.id, identity)):
+            return "ignored"
+        now = utc_now()
+        participant.is_active = joined
+        participant.last_heartbeat_at = now
+        participant.left_at = None if joined else now
+        db.flush()
+        room.viewer_count = self._count_active_viewers(db, room.id)
+        if room.viewer_count > room.peak_viewers:
+            room.peak_viewers = room.viewer_count
+        db.commit()
+        realtime_hub.broadcast_room_sync(
+            room.id,
+            "viewer_count_updated",
+            {"roomId": room.id, "viewerCount": room.viewer_count},
+        )
+        return "viewer"
+
+    # ── Helpers ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _count_active_viewers(db: Session, room_id: str) -> int:
+        return int(
+            db.scalar(
+                select(func.count())
+                .select_from(LiveParticipant)
+                .where(
+                    and_(
+                        LiveParticipant.room_id == room_id,
+                        LiveParticipant.is_active.is_(True),
+                        LiveParticipant.role != "host",
+                    )
+                )
+            )
+            or 0
+        )
+
+    @staticmethod
+    def _is_banned(db: Session, room_id: str, user_id: str) -> bool:
+        return (
+            db.scalar(
+                select(LiveRoomBan.id).where(
+                    and_(LiveRoomBan.room_id == room_id, LiveRoomBan.user_id == user_id)
+                )
+            )
+            is not None
+        )
+
+    @staticmethod
+    def _pinned_message(db: Session, room_id: str) -> LiveChatMessage | None:
+        return db.scalar(
+            select(LiveChatMessage)
+            .where(and_(LiveChatMessage.room_id == room_id, LiveChatMessage.is_pinned.is_(True)))
+            .order_by(LiveChatMessage.created_at.desc())
+            .limit(1)
+        )
+
+    @staticmethod
+    def _serialize_chat(row: LiveChatMessage):
+        from app.modules.chat_realtime.service import chat_realtime_service
+
+        return chat_realtime_service._serialize_live_msg(row)
 
     @staticmethod
     def _require_host_room(db: Session, host: User, room_id: str) -> LiveRoom:
