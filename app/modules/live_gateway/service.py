@@ -165,7 +165,18 @@ class LiveGatewayService:
                 "room_started",
                 {"roomId": room.id, "startedAt": room.started_at.isoformat() if room.started_at else None},
             )
+            self._announce_live_list(room.id, "live")
         return self._serialize_room(room)
+
+    @staticmethod
+    def _announce_live_list(room_id: str, status: str) -> None:
+        """Tell every open app the Live list changed, so it refreshes without a pull.
+
+        Sent only after the change is committed, so the refetch already sees it.
+        """
+        realtime_hub.broadcast_all_users_sync(
+            "live_rooms_changed", {"roomId": room_id, "status": status}
+        )
 
     @staticmethod
     def _finalize_room_ended(db: Session, room: LiveRoom, now: datetime) -> None:
@@ -197,6 +208,7 @@ class LiveGatewayService:
                 "room_ended",
                 {"roomId": room.id, "endedAt": now.isoformat()},
             )
+            self._announce_live_list(room.id, "ended")
         return self._serialize_room(room)
 
     def heartbeat_room(self, db: Session, host: User, room_id: str) -> dict[str, str]:
@@ -245,6 +257,7 @@ class LiveGatewayService:
                 "room_ended",
                 {"roomId": room.id, "endedAt": now.isoformat()},
             )
+            self._announce_live_list(room.id, "ended")
         return len(stale_rooms)
 
     def issue_host_rtc_token(self, db: Session, host: User, room_id: str) -> RtcTokenResponse:
@@ -674,6 +687,7 @@ class LiveGatewayService:
                 realtime_hub.broadcast_room_sync(
                     room.id, "room_ended", {"roomId": room.id, "endedAt": now.isoformat()}
                 )
+                self._announce_live_list(room.id, "ended")
                 return "ended"
             return "ignored"
 

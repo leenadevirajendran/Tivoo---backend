@@ -91,6 +91,7 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 |---|---|---|
 | `dm_message` | `chat_realtime/service.py` (`send_dm`) | Serialized `DmMessageResponse` (`id`, `conversationId`, `senderId`, `recipientId`, `senderName`, `senderUsername`, `senderAvatar`, `messageType`, `content`, `mediaUrl`, `reel`, `isRead`, `readAt`, `createdAt`). `reel` is `{ videoId, thumbnailUrl, caption, authorId, authorName, authorUsername, authorAvatar }` for a shared reel the receiver may watch, otherwise `null`. Each side gets its own copy. |
 | `dm_read` | `chat_realtime/service.py` (`list_dm_messages`, `mark_conversation_read`) | `{ "conversationId": str, "readerId": str, "readAt": str }` |
+| `live_rooms_changed` | `live_gateway/service.py` (`start_room`, `end_room`, `cleanup_stale_rooms`, `handle_livekit_event` on `room_finished`) | `{ "roomId": str, "status": "live" \| "ended" }` — sent to **every** connected user socket after the change is saved; apps refetch `GET /api/live/rooms`. |
 | `notification` | `notifications_fcm/service.py` (`dispatch_notification`) | Serialized `NotificationResponse` (`id`, `userId`, `actorId`, `notificationType`, `title`, `body`, `data`, `fcmStatus`, `fcmError`, `isRead`, `readAt`, `createdAt`) |
 | `pk_challenge` | `pk_battle/service.py` (`create_challenge`) | Serialized `PkBattleResponse` (sent to `opponent.id`) |
 | `pong` | `chat_realtime/router.py` | `{}` |

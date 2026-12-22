@@ -88,6 +88,19 @@ class RealtimeConnectionManager:
         for ws in stale:
             self.disconnect_user(user_id, ws)
 
+    async def broadcast_all_users(self, event_type: str, data: dict[str, Any]) -> None:
+        """Send one event to every signed-in app that has its user socket open."""
+        with self._lock:
+            targets = [(uid, ws) for uid, sockets in self._users.items() for ws in sockets]
+        if not targets:
+            return
+        payload = self._build_envelope(event_type, data)
+        for user_id, ws in targets:
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                self.disconnect_user(user_id, ws)
+
     def _schedule(self, coro) -> None:
         with self._lock:
             loop = self._loop
@@ -112,6 +125,13 @@ class RealtimeConnectionManager:
             has_targets = bool(self._users.get(user_id))
         if has_targets:
             self._schedule(self.send_to_user(user_id, event_type, data))
+
+    def broadcast_all_users_sync(self, event_type: str, data: dict[str, Any]) -> None:
+        """Like broadcast_all_users, from synchronous service methods."""
+        with self._lock:
+            has_targets = bool(self._users)
+        if has_targets:
+            self._schedule(self.broadcast_all_users(event_type, data))
 
 
 realtime_hub = RealtimeConnectionManager()

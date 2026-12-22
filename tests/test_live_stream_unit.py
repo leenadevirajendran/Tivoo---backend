@@ -316,6 +316,24 @@ def test_ending_closes_the_livekit_room(client, db, livekit):
     assert ("DeleteRoom", {"room": "live_room1"}) in livekit
 
 
+def test_start_and_end_tell_every_open_app_the_live_list_changed(client, db, monkeypatch):
+    from app.realtime.connection_manager import realtime_hub
+
+    sent: list[tuple[str, dict]] = []
+    monkeypatch.setattr(realtime_hub, "broadcast_all_users_sync", lambda event, data: sent.append((event, data)))
+    host = _user(db, "host")
+    _room(db, host, status="created")
+
+    client.post("/api/live/rooms/room1/start", headers=_auth(host))
+    client.post("/api/live/rooms/room1/end", headers=_auth(host))
+    client.post("/api/live/rooms/room1/end", headers=_auth(host))  # already ended: no second message
+
+    assert sent == [
+        ("live_rooms_changed", {"roomId": "room1", "status": "live"}),
+        ("live_rooms_changed", {"roomId": "room1", "status": "ended"}),
+    ]
+
+
 # ── Live list ───────────────────────────────────────────────────────────────
 
 
