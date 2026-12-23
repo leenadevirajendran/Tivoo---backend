@@ -487,6 +487,10 @@ class WalletGiftsService:
         if room:
             realtime_hub.broadcast_room_sync(room.id, "gift_sent", gift_event)
         if battle:
+            # Both lives of a battle see the gift animation, whichever side it went to.
+            for battle_room_id in {battle.room_a_id, battle.room_b_id}:
+                if battle_room_id and (room is None or battle_room_id != room.id):
+                    realtime_hub.broadcast_room_sync(battle_room_id, "gift_sent", gift_event)
             battle_payload = pk_battle_service.serialize_battle(battle).model_dump(mode="json")
             realtime_hub.broadcast_room_sync(f"pk:{battle.id}", "pk_score_updated", battle_payload)
             if battle.room_a_id:

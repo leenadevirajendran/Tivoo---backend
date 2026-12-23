@@ -61,6 +61,8 @@ class LiveRoomResponse(BaseModel):
     endedAt: datetime | None = None
     createdAt: datetime
     pinnedMessage: LiveChatMessageResponse | None = None
+    # Set while this live's host is in a PK battle (shows the PK badge and split screen).
+    pkBattleId: str | None = None
 
 
 class LiveRoomCreatedResponse(LiveRoomResponse):

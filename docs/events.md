@@ -42,10 +42,10 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 | `viewer_removed` | `live_gateway/service.py` (`remove_viewer`) | `{ "roomId": str, "userId": str }` — the app whose user matches `userId` leaves the live. |
 | `live_pinned` | `live_gateway/service.py` (`pin_message`) | `{ "roomId": str, "pinnedMessage": LiveChatMessageResponse \| null }` (`null` = unpinned). |
 | `host_connection` | `live_gateway/service.py` (`handle_livekit_event`) | `{ "roomId": str, "connected": bool }` — `false` while the host's video connection drops; the room ends if they don't return within 90 s. |
-| `gift_sent` | `wallet_gifts/service.py` (`send_gift`) | `{ "transactionId", "giftId", "giftCode", "giftName", "icon", "animationUrl", "senderId", "senderName", "senderUsername", "senderVipLevel", "receiverId", "quantity", "comboStreak", "totalCoins", "diamondsCredited" }` |
-| `pk_started` | `pk_battle/service.py` (`_broadcast_battle_event`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`id`, `status`, `durationSeconds`, `secondsLeft`, `coverUrl`, `hostA`, `hostB`, `winnerId`, `isDraw`, `startedAt`, `endsAt`, `endedAt`, `createdAt`) |
+| `gift_sent` | `wallet_gifts/service.py` (`send_gift`; during a PK battle it is sent to **both** battle lives) | `{ "transactionId", "giftId", "giftCode", "giftName", "icon", "animationUrl", "senderId", "senderName", "senderUsername", "senderVipLevel", "receiverId", "quantity", "comboStreak", "totalCoins", "diamondsCredited" }` |
+| `pk_started` | `pk_battle/service.py` (`_start`: accepted invite or random match; broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`id`, `status`, `durationSeconds`, `secondsLeft`, `coverUrl`, `hostA`, `hostB`, `winnerId`, `isDraw`, `startedAt`, `endsAt`, `endedAt`, `createdAt`, `inviteExpiresAt`, `resultEndsAt`, `endedEarly`). `hostA`/`hostB` are `{ id, name, username, avatarUrl, coverUrl, roomId, score, topGifters: [{ id, name, username, avatarUrl, points }] }` (top 3 per side). |
 | `pk_score_updated` | `wallet_gifts/service.py` (`send_gift`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` |
-| `pk_ended` | `pk_battle/service.py` (`finalize_battle`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`status: "ended"`, `winnerId`, `isDraw`) |
+| `pk_ended` | `pk_battle/service.py` (`finalize_battle`: timer from `tick`, a host ending it, or a host ending their live = forfeit; broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`status: "ended"`, `winnerId`, `isDraw`, `endedEarly`, `resultEndsAt` = `endedAt` + 15 s) |
 | `pong` | `chat_realtime/router.py` | `{}` |
 | `error` | `chat_realtime/router.py` | `{ "message": str }` |
 
@@ -66,7 +66,7 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 
 | Event Name | Emitter (`backend/app`) | `data` Payload |
 |---|---|---|
-| `pk_started` | `pk_battle/service.py` (`join_matchmaking_queue`, `accept_challenge`) | Serialized `PkBattleResponse` |
+| `pk_started` | `pk_battle/service.py` (`_start`, from `join_matchmaking_queue` / `accept_challenge`) | Serialized `PkBattleResponse` |
 | `pk_score_updated` | `wallet_gifts/service.py` (`send_gift`) | Serialized `PkBattleResponse` (`hostA.score`, `hostB.score`, `secondsLeft`, etc.) |
 | `pk_ended` | `pk_battle/service.py` (`finalize_battle`) | Serialized `PkBattleResponse` (`status: "ended"`, `winnerId`, `isDraw`) |
 | `pong` | `chat_realtime/router.py` | `{}` |
@@ -93,6 +93,8 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 | `dm_read` | `chat_realtime/service.py` (`list_dm_messages`, `mark_conversation_read`) | `{ "conversationId": str, "readerId": str, "readAt": str }` |
 | `live_rooms_changed` | `live_gateway/service.py` (`start_room`, `end_room`, `cleanup_stale_rooms`, `handle_livekit_event` on `room_finished`) | `{ "roomId": str, "status": "live" \| "ended" }` — sent to **every** connected user socket after the change is saved; apps refetch `GET /api/live/rooms`. |
 | `notification` | `notifications_fcm/service.py` (`dispatch_notification`) | Serialized `NotificationResponse` (`id`, `userId`, `actorId`, `notificationType`, `title`, `body`, `data`, `fcmStatus`, `fcmError`, `isRead`, `readAt`, `createdAt`) |
-| `pk_challenge` | `pk_battle/service.py` (`create_challenge`) | Serialized `PkBattleResponse` (sent to `opponent.id`) |
+| `pk_challenge` | `pk_battle/service.py` (`create_challenge`) | Serialized `PkBattleResponse` (sent to `opponent.id`; `status: "pending"`, answer before `inviteExpiresAt`, 30 s) |
+| `pk_invite_updated` | `pk_battle/service.py` (`decline_challenge`, `tick`, `create_challenge` replacing an older invite, `_start` closing other invites, `forfeit_for_room`) | `{ "battleId": str, "status": "declined" \| "cancelled" \| "expired", "hostAId": str, "hostBId": str }` — sent to both hosts. |
+| `pk_started` | `pk_battle/service.py` (`_start`) | Serialized `PkBattleResponse` — also sent to both hosts' user sockets. |
 | `pong` | `chat_realtime/router.py` | `{}` |
 | `error` | `chat_realtime/router.py` | `{ "message": str }` |

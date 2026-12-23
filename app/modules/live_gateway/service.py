@@ -40,9 +40,10 @@ class LiveGatewayService:
     """Manages live stream rooms, stream keys, RTC tokens, and active viewer counts in MySQL."""
 
     @staticmethod
-    def _serialize_room(room: LiveRoom) -> LiveRoomResponse:
+    def _serialize_room(room: LiveRoom, pk_battle_id: str | None = None) -> LiveRoomResponse:
         host = room.host
         return LiveRoomResponse(
+            pkBattleId=pk_battle_id,
             id=room.id,
             roomKey=room.room_key,
             hostId=room.host_id,
@@ -168,6 +169,17 @@ class LiveGatewayService:
             self._announce_live_list(room.id, "live")
         return self._serialize_room(room)
 
+    def _after_room_ended(self, db: Session, room_id: str) -> None:
+        """After an end is saved: a PK battle in this live is lost by its host, and every
+        open app refreshes its Live list."""
+        from app.modules.pk_battle.service import pk_battle_service
+
+        try:
+            pk_battle_service.forfeit_for_room(db, room_id)
+        except Exception:
+            db.rollback()
+        self._announce_live_list(room_id, "ended")
+
     @staticmethod
     def _announce_live_list(room_id: str, status: str) -> None:
         """Tell every open app the Live list changed, so it refreshes without a pull.
@@ -208,7 +220,7 @@ class LiveGatewayService:
                 "room_ended",
                 {"roomId": room.id, "endedAt": now.isoformat()},
             )
-            self._announce_live_list(room.id, "ended")
+            self._after_room_ended(db, room.id)
         return self._serialize_room(room)
 
     def heartbeat_room(self, db: Session, host: User, room_id: str) -> dict[str, str]:
@@ -257,7 +269,7 @@ class LiveGatewayService:
                 "room_ended",
                 {"roomId": room.id, "endedAt": now.isoformat()},
             )
-            self._announce_live_list(room.id, "ended")
+            self._after_room_ended(db, room.id)
         return len(stale_rooms)
 
     def issue_host_rtc_token(self, db: Session, host: User, room_id: str) -> RtcTokenResponse:
@@ -440,8 +452,11 @@ class LiveGatewayService:
                 .limit(page_size)
             ).all()
         )
+        from app.modules.pk_battle.service import pk_battle_service
+
+        in_battle = pk_battle_service.active_battle_ids_for_rooms(db, [r.id for r in rows])
         return LiveRoomListResponse(
-            rooms=[self._serialize_room(r) for r in rows],
+            rooms=[self._serialize_room(r, in_battle.get(r.id)) for r in rows],
             total=total,
             page=page,
             pageSize=page_size,
@@ -454,7 +469,10 @@ class LiveGatewayService:
         )
         if not room:
             raise NotFoundError("Live room not found")
-        result = self._serialize_room(room)
+        from app.modules.pk_battle.service import pk_battle_service
+
+        in_battle = pk_battle_service.active_battle_ids_for_rooms(db, [room.id])
+        result = self._serialize_room(room, in_battle.get(room.id))
         pinned = self._pinned_message(db, room.id)
         if pinned is not None:
             result.pinnedMessage = self._serialize_chat(pinned)
@@ -687,7 +705,7 @@ class LiveGatewayService:
                 realtime_hub.broadcast_room_sync(
                     room.id, "room_ended", {"roomId": room.id, "endedAt": now.isoformat()}
                 )
-                self._announce_live_list(room.id, "ended")
+                self._after_room_ended(db, room.id)
                 return "ended"
             return "ignored"
 

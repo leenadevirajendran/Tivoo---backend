@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.core.security import get_current_user
+from app.core.security import get_current_user, get_optional_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.modules.pk_battle.schemas import (
@@ -12,6 +12,7 @@ from app.modules.pk_battle.schemas import (
     PkBattleListResponse,
     PkBattleResponse,
     PkChallengeRequest,
+    PkMediaResponse,
     PkQueueJoinRequest,
     PkQueueMatchResponse,
 )
@@ -66,7 +67,7 @@ def decline_pk_challenge(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> PkBattleResponse:
-    """Decline or withdraw a pending PK challenge."""
+    """The invited host declines, or the host who sent the invite cancels it."""
     return pk_battle_service.decline_challenge(db, current_user, battle_id)
 
 
@@ -85,14 +86,16 @@ def list_pk_battles(
     status_filter: Literal["active", "pending", "ended", "all"] = Query(default="active"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=50),
+    current_user: User | None = Depends(get_optional_current_user),
     db: Session = Depends(get_db),
 ) -> PkBattleListResponse:
-    """List PK battles from MySQL and auto-settle any whose round timer has expired."""
+    """List PK battles. Signed in, battles with people you blocked (or who blocked you) are hidden."""
     return pk_battle_service.list_battles(
         db=db,
         status_filter=status_filter,
         page=page,
         page_size=page_size,
+        viewer_id=current_user.id if current_user else None,
     )
 
 
@@ -100,3 +103,14 @@ def list_pk_battles(
 def get_pk_battle(battle_id: str, db: Session = Depends(get_db)) -> PkBattleResponse:
     """Fetch live PK battle scores, countdown seconds remaining, and outcome."""
     return pk_battle_service.get_battle(db, battle_id)
+
+
+@router.get("/battles/{battle_id}/media", response_model=PkMediaResponse)
+def get_pk_media(
+    battle_id: str,
+    room_id: str = Query(..., alias="roomId", min_length=1, max_length=36),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> PkMediaResponse:
+    """Watch-only pass to the opponent's live, for a host or viewer in `roomId`."""
+    return pk_battle_service.get_media(db, current_user, battle_id, room_id)
