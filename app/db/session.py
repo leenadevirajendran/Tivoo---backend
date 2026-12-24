@@ -41,6 +41,7 @@ def init_db() -> None:
     import app.modules.leaderboards_vip.models  # noqa: F401
     import app.modules.live_gateway.models  # noqa: F401
     import app.modules.notifications_fcm.models  # noqa: F401
+    import app.modules.party_rooms.models  # noqa: F401
     import app.modules.pk_battle.models  # noqa: F401
     import app.modules.wallet_gifts.models  # noqa: F401
 

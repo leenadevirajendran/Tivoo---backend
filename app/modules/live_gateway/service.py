@@ -12,6 +12,7 @@ from app.core.security import utc_now, verify_secret_value
 from app.models.user import Follow, User
 from app.modules.chat_realtime.models import LiveChatMessage
 from app.modules.live_gateway import livekit_admin
+from app.modules.party_rooms.models import PartyRoom
 from app.modules.live_gateway.media_tokens import (
     build_rtmp_urls,
     generate_stream_key,
@@ -174,8 +175,14 @@ class LiveGatewayService:
         open app refreshes its Live list."""
         from app.modules.pk_battle.service import pk_battle_service
 
+        from app.modules.party_rooms.service import party_room_service
+
         try:
             pk_battle_service.forfeit_for_room(db, room_id)
+        except Exception:
+            db.rollback()
+        try:
+            party_room_service.on_room_ended(db, room_id)
         except Exception:
             db.rollback()
         self._announce_live_list(room_id, "ended")
@@ -384,6 +391,7 @@ class LiveGatewayService:
         active_viewers = self._count_active_viewers(db, room.id)
         room.viewer_count = active_viewers
         db.commit()
+        self._party_left(db, room, user.id)
 
         realtime_hub.broadcast_room_sync(
             room.id,
@@ -415,7 +423,8 @@ class LiveGatewayService:
         page_size: int = 20,
         viewer_id: str | None = None,
     ) -> LiveRoomListResponse:
-        conditions = []
+        # Party (chat) rooms are listed by /api/party/rooms, not with lives.
+        conditions = [LiveRoom.id.not_in(select(PartyRoom.room_id))]
         followed: list[str] = []
         # Private accounts' lives are only listed for their approved followers.
         hidden_private = settings_service.hidden_private_host_ids(db, viewer_id)
@@ -552,6 +561,7 @@ class LiveGatewayService:
         room.viewer_count = self._count_active_viewers(db, room.id)
         db.commit()
 
+        self._party_left(db, room, user_id)
         if room.provider == "livekit":
             livekit_admin.remove_participant(room.room_key, user_id)
         realtime_hub.broadcast_room_sync(
@@ -748,6 +758,8 @@ class LiveGatewayService:
         if room.viewer_count > room.peak_viewers:
             room.peak_viewers = room.viewer_count
         db.commit()
+        if not joined:
+            self._party_left(db, room, identity)
         realtime_hub.broadcast_room_sync(
             room.id,
             "viewer_count_updated",
@@ -756,6 +768,16 @@ class LiveGatewayService:
         return "viewer"
 
     # ── Helpers ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _party_left(db: Session, room: LiveRoom, user_id: str) -> None:
+        """In a party room, someone leaving also frees their seat and drops their seat request."""
+        from app.modules.party_rooms.service import party_room_service
+
+        try:
+            party_room_service.on_user_left(db, room, user_id)
+        except Exception:
+            db.rollback()
 
     @staticmethod
     def _count_active_viewers(db: Session, room_id: str) -> int:

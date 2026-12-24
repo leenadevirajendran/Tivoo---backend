@@ -106,3 +106,20 @@ def verify_webhook(body: bytes, authorization: str) -> bool:
         return False
     expected = base64.b64encode(hashlib.sha256(body).digest()).decode("ascii")
     return hmac.compare_digest(str(claims.get("sha256", "")), expected)
+
+
+def set_can_publish(room_key: str, identity: str, can_publish: bool) -> None:
+    """Let one person speak (or stop them) without reconnecting: used for party-room seats."""
+    _in_background(
+        "UpdateParticipant",
+        room_key,
+        {
+            "room": room_key,
+            "identity": identity,
+            "permission": {
+                "canSubscribe": True,
+                "canPublish": can_publish,
+                "canPublishData": can_publish,
+            },
+        },
+    )

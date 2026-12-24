@@ -17,6 +17,7 @@ from app.modules.leaderboards_vip import leaderboard_router, vip_router
 from app.modules.live_gateway import router as live_router
 from app.modules.live_gateway.service import live_gateway_service
 from app.modules.notifications_fcm import router as notifications_router
+from app.modules.party_rooms.router import router as party_router
 from app.modules.pk_battle import router as pk_router
 from app.modules.pk_battle.service import pk_battle_service
 from app.modules.wallet_gifts import gifts_router, wallet_router, webhooks_router
@@ -163,6 +164,7 @@ def create_app() -> FastAPI:
     app.include_router(comments_router)
     app.include_router(live_router)
     app.include_router(pk_router)
+    app.include_router(party_router)
     app.include_router(wallet_router)
     app.include_router(gifts_router)
     app.include_router(webhooks_router)

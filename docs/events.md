@@ -46,6 +46,7 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 | `pk_started` | `pk_battle/service.py` (`_start`: accepted invite or random match; broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`id`, `status`, `durationSeconds`, `secondsLeft`, `coverUrl`, `hostA`, `hostB`, `winnerId`, `isDraw`, `startedAt`, `endsAt`, `endedAt`, `createdAt`, `inviteExpiresAt`, `resultEndsAt`, `endedEarly`). `hostA`/`hostB` are `{ id, name, username, avatarUrl, coverUrl, roomId, score, topGifters: [{ id, name, username, avatarUrl, points }] }` (top 3 per side). |
 | `pk_score_updated` | `wallet_gifts/service.py` (`send_gift`, broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` |
 | `pk_ended` | `pk_battle/service.py` (`finalize_battle`: timer from `tick`, a host ending it, or a host ending their live = forfeit; broadcast to `room_a_id` & `room_b_id`) | Serialized `PkBattleResponse` (`status: "ended"`, `winnerId`, `isDraw`, `endedEarly`, `resultEndsAt` = `endedAt` + 15 s) |
+| `party_seats_updated` | `party_rooms/service.py` (`approve`, `leave_seat`, `remove_from_seat`, `set_mic`, `on_user_left`) | `{ "roomId": str, "seats": [{ "index": int, "userId", "name", "username", "avatarUrl", "isVerified", "isHost": bool, "micOn": bool }] }` — every occupied seat of a chat room (seat 0 = host); empty seats are left out. Chat rooms are live rooms, so they also get `live_chat`, `gift_sent`, `viewer_count_updated`, `viewer_removed` and `room_ended` on this channel. |
 | `pong` | `chat_realtime/router.py` | `{}` |
 | `error` | `chat_realtime/router.py` | `{ "message": str }` |
 
@@ -96,5 +97,8 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 | `pk_challenge` | `pk_battle/service.py` (`create_challenge`) | Serialized `PkBattleResponse` (sent to `opponent.id`; `status: "pending"`, answer before `inviteExpiresAt`, 30 s) |
 | `pk_invite_updated` | `pk_battle/service.py` (`decline_challenge`, `tick`, `create_challenge` replacing an older invite, `_start` closing other invites, `forfeit_for_room`) | `{ "battleId": str, "status": "declined" \| "cancelled" \| "expired", "hostAId": str, "hostBId": str }` — sent to both hosts. |
 | `pk_started` | `pk_battle/service.py` (`_start`) | Serialized `PkBattleResponse` — also sent to both hosts' user sockets. |
+| `party_rooms_changed` | `party_rooms/service.py` (`create_room`, `on_room_ended`) | `{ "roomId": str, "status": "live" \| "ended" }` — sent to every connected user; apps refetch `GET /api/party/rooms`. |
+| `party_seat_request` | `party_rooms/service.py` (`request_seat`) | `{ "roomId": str, "request": { "id", "userId", "name", "username", "avatarUrl", "isVerified", "seatIndex": int \| null, "status": "pending", "createdAt" } }` — sent to the room's host. |
+| `party_seat_request_updated` | `party_rooms/service.py` (`approve`, `reject`, `cancel_request`, `remove_from_seat`, `on_user_left`) | `{ "roomId": str, "userId": str, "status": "approved" \| "rejected" \| "cancelled" \| "removed", "seatIndex": int \| null }` — sent to that user and to the host. On `approved` the user may speak at once (LiveKit permission updated by the server). |
 | `pong` | `chat_realtime/router.py` | `{}` |
 | `error` | `chat_realtime/router.py` | `{ "message": str }` |

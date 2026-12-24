@@ -364,6 +364,15 @@ class WalletGiftsService:
                 raise NotFoundError("Live room not found or has ended")
             if not room.allow_gifts:
                 raise ForbiddenError("Gifts are disabled in this live room")
+            from app.modules.party_rooms.service import party_room_service
+
+            # Chat rooms: gifts go to the host or someone on a seat, never to a passer-by.
+            if (
+                party_room_service.is_party_room(db, room.id)
+                and receiver.id != room.host_id
+                and not party_room_service.is_seated(db, room.id, receiver.id)
+            ):
+                raise BadRequestError("They're not on a seat in this room")
 
         battle: PkBattle | None = None
         if payload.pkBattleId:
