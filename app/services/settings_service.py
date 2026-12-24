@@ -66,4 +66,51 @@ class SettingsService:
         )
 
 
+    def can_watch_live(self, db: Session, viewer_id: str | None, host_id: str) -> bool:
+        """Anyone can watch a public account's live; a private account's live is only for
+        the host and approved followers (a pending request is not enough)."""
+        if viewer_id == host_id:
+            return True
+        host = db.get(User, host_id)
+        if host is None or not host.is_private:
+            return True
+        if not viewer_id:
+            return False
+        return (
+            db.scalar(
+                select(Follow.id)
+                .where(
+                    and_(
+                        Follow.follower_id == viewer_id,
+                        Follow.following_id == host_id,
+                        Follow.status == "following",
+                    )
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
+    def hidden_private_host_ids(self, db: Session, viewer_id: str | None) -> set[str]:
+        """Private accounts whose lives this viewer may not see (not an approved follower)."""
+        private_ids = set(db.scalars(select(User.id).where(User.is_private.is_(True))).all())
+        if not private_ids:
+            return set()
+        if viewer_id:
+            private_ids.discard(viewer_id)
+            followed = set(
+                db.scalars(
+                    select(Follow.following_id).where(
+                        and_(
+                            Follow.follower_id == viewer_id,
+                            Follow.status == "following",
+                            Follow.following_id.in_(private_ids),
+                        )
+                    )
+                ).all()
+            )
+            private_ids -= followed
+        return private_ids
+
+
 settings_service = SettingsService()

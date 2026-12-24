@@ -582,6 +582,10 @@ class PkBattleService:
             raise BadRequestError("The other host isn't live right now")
         if user.id != other_host and settings_service.is_blocked(db, user.id, other_host):
             raise ForbiddenError("This live stream isn't available")
+        if user.id not in (battle.host_a_id, battle.host_b_id) and not settings_service.can_watch_live(
+            db, user.id, other_host
+        ):
+            raise ForbiddenError("This account is private")
 
         identity = f"pk_{user.id}"
         creds = issue_rtc_credentials(
@@ -602,6 +606,21 @@ class PkBattleService:
             serverUrl=creds.server_url,
             expiresAt=creds.expires_at,
         )
+
+    @staticmethod
+    def opponent_room_id(db: Session, room_id: str) -> str | None:
+        """The other live in this live's active battle, if it is in one."""
+        row = db.execute(
+            select(PkBattle.room_a_id, PkBattle.room_b_id).where(
+                and_(
+                    PkBattle.status == "active",
+                    or_(PkBattle.room_a_id == room_id, PkBattle.room_b_id == room_id),
+                )
+            )
+        ).first()
+        if row is None:
+            return None
+        return row.room_b_id if row.room_a_id == room_id else row.room_a_id
 
     @staticmethod
     def active_battle_ids_for_rooms(db: Session, room_ids: list[str]) -> dict[str, str]:
@@ -634,11 +653,15 @@ class PkBattleService:
         conditions = []
         if status_filter != "all":
             conditions.append(PkBattle.status == status_filter)
+        hidden = settings_service.hidden_private_host_ids(db, viewer_id)
         if viewer_id:
-            hidden = settings_service.blocked_ids(db, viewer_id)
-            if hidden:
-                conditions.append(PkBattle.host_a_id.not_in(hidden))
-                conditions.append(PkBattle.host_b_id.not_in(hidden))
+            hidden |= settings_service.blocked_ids(db, viewer_id)
+        if hidden:
+            visible = and_(PkBattle.host_a_id.not_in(hidden), PkBattle.host_b_id.not_in(hidden))
+            if viewer_id:
+                # Your own battles always show, even against someone private you don't follow.
+                visible = or_(visible, PkBattle.host_a_id == viewer_id, PkBattle.host_b_id == viewer_id)
+            conditions.append(visible)
 
         total = int(
             db.scalar(select(func.count()).select_from(PkBattle).where(*conditions)) or 0

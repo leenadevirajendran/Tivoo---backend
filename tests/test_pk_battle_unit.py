@@ -279,3 +279,62 @@ def test_random_match_skips_blocked_people_and_closed_apps(client, db, events):
     assert client.post("/api/pk/queue/join", json={"roomId": "rc"}, headers=_auth(c)).json()["matched"] is False
     pk_battle_service.tick(db)
     assert {e.host_id: e.status for e in db.query(PkQueueEntry).all()}[a.id] == "cancelled"
+
+
+# ── Comments and private accounts ───────────────────────────────────────────
+
+
+def test_comments_are_shared_between_both_lives_during_a_battle(client, db, events):
+    a, b = _two_live_hosts(db)
+    fan = _user(db, "fan")  # follows nobody
+    client.post("/api/chat/live/ra/messages", json={"messageType": "chat", "content": "before"}, headers=_auth(fan))
+    assert {r for r, e, _ in events if e == "live_chat"} == {"ra"}
+
+    _start_battle(client, a, b)
+    events.clear()
+    res = client.post("/api/chat/live/ra/messages", json={"messageType": "chat", "content": "go!"}, headers=_auth(fan))
+    assert res.status_code == 201, res.text
+    assert {r for r, e, _ in events if e == "live_chat"} == {"ra", "rb"}
+
+
+def _make_private(db, user):
+    user.is_private = True
+    db.commit()
+
+
+def test_private_accounts_live_is_only_for_approved_followers(client, db, events):
+    from app.models.user import Follow
+
+    host = _user(db, "secret")
+    _make_private(db, host)
+    _room(db, host, room_id="rp")
+    stranger, pending, friend = _user(db, "stranger"), _user(db, "pending"), _user(db, "friend")
+    db.add(Follow(follower_id=pending.id, following_id=host.id, status="requested"))
+    db.add(Follow(follower_id=friend.id, following_id=host.id, status="following"))
+    db.commit()
+
+    def listed(user):
+        headers = _auth(user) if user else {}
+        return [r["id"] for r in client.get("/api/live/rooms", headers=headers).json()["rooms"]]
+
+    assert listed(None) == [] and listed(stranger) == [] and listed(pending) == []
+    assert listed(friend) == ["rp"] and listed(host) == ["rp"]
+
+    res = client.post("/api/live/rooms/rp/join", headers=_auth(stranger))
+    assert res.status_code == 403 and "private" in res.json()["detail"]
+    assert client.post("/api/live/rooms/rp/join", headers=_auth(pending)).status_code == 403
+    assert client.post("/api/live/rooms/rp/join", headers=_auth(friend)).status_code == 200
+
+
+def test_pk_with_a_private_host_hides_that_side_from_strangers(client, db, events):
+    a, b = _two_live_hosts(db)
+    _make_private(db, b)
+    stranger = _user(db, "stranger")
+    battle_id = _start_battle(client, a, b)
+
+    # The public host's viewers can't get the private host's video, but the hosts can.
+    assert client.get(f"/api/pk/battles/{battle_id}/media", params={"roomId": "ra"}, headers=_auth(stranger)).status_code == 403
+    assert client.get(f"/api/pk/battles/{battle_id}/media", params={"roomId": "ra"}, headers=_auth(a)).status_code == 200
+    # And the battle isn't listed for them.
+    assert client.get("/api/pk/battles", headers=_auth(stranger)).json()["battles"] == []
+    assert len(client.get("/api/pk/battles", headers=_auth(a)).json()["battles"]) == 1

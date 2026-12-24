@@ -142,11 +142,14 @@ class ChatRealtimeService:
         )
         serialized = self._serialize_live_msg(loaded)
         event_name = "live_barrage" if payload.messageType == "barrage" else "live_chat"
-        realtime_hub.broadcast_room_sync(
-            room.id,
-            event_name,
-            serialized.model_dump(mode="json"),
-        )
+        data = serialized.model_dump(mode="json")
+        realtime_hub.broadcast_room_sync(room.id, event_name, data)
+        # During a PK battle both lives share one comment feed.
+        from app.modules.pk_battle.service import pk_battle_service
+
+        other_room_id = pk_battle_service.opponent_room_id(db, room.id)
+        if other_room_id:
+            realtime_hub.broadcast_room_sync(other_room_id, event_name, data)
         return serialized
 
     def list_live_messages(

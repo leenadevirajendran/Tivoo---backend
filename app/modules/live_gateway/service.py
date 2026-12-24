@@ -307,6 +307,8 @@ class LiveGatewayService:
                 raise ForbiddenError("This live stream isn't available")
             if self._is_banned(db, room.id, user.id):
                 raise ForbiddenError("The host removed you from this live")
+            if not settings_service.can_watch_live(db, user.id, room.host_id):
+                raise ForbiddenError("This account is private. Follow them to watch their lives.")
 
         role = "host" if room.host_id == user.id else "viewer"
         existing = db.scalar(
@@ -415,6 +417,10 @@ class LiveGatewayService:
     ) -> LiveRoomListResponse:
         conditions = []
         followed: list[str] = []
+        # Private accounts' lives are only listed for their approved followers.
+        hidden_private = settings_service.hidden_private_host_ids(db, viewer_id)
+        if hidden_private:
+            conditions.append(LiveRoom.host_id.not_in(hidden_private))
         if viewer_id:
             hidden = settings_service.blocked_ids(db, viewer_id)
             if hidden:

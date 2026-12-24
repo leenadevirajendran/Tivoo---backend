@@ -36,8 +36,8 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 | `room_ended` | `live_gateway/service.py` (`end_room`, `cleanup_stale_rooms`, `handle_livekit_event` on `room_finished`) | `{ "roomId": str, "endedAt": str }` |
 | `viewer_count_updated` | `live_gateway/service.py` (`join_room`, `leave_room`, `remove_viewer`, `handle_livekit_event`) | `{ "roomId": str, "viewerCount": int }` |
 | `live_like` | `live_gateway/service.py` (`like_room`) | `{ "roomId": str, "userId": str, "likesCount": int }` |
-| `live_chat` | `chat_realtime/service.py` (`send_live_message`) | Serialized `LiveChatMessageResponse` (`id`, `roomId`, `senderId`, `senderName`, `senderUsername`, `senderAvatar`, `messageType`, `content`, `colorHex`, `isPinned`, `createdAt`) |
-| `live_barrage` | `chat_realtime/service.py` (`send_live_message` when `messageType == "barrage"`) | Serialized `LiveChatMessageResponse` (same schema as `live_chat`) |
+| `live_chat` | `chat_realtime/service.py` (`send_live_message`; during a PK battle also sent to the opponent's live, so both share one comment feed — `roomId` stays the live it was written in) | Serialized `LiveChatMessageResponse` (`id`, `roomId`, `senderId`, `senderName`, `senderUsername`, `senderAvatar`, `messageType`, `content`, `colorHex`, `isPinned`, `createdAt`) |
+| `live_barrage` | `chat_realtime/service.py` (`send_live_message` when `messageType == "barrage"`; shared with the PK opponent's live like `live_chat`) | Serialized `LiveChatMessageResponse` (same schema as `live_chat`) |
 | `room_settings_updated` | `live_gateway/service.py` (`update_settings`) | `{ "roomId": str, "allowChat": bool, "activeFilter": str }` — `activeFilter` is one of `none`, `warm`, `cool`, `vintage`, `mono`, `glow`, `soft`, `frame_gold`, `frame_neon`. |
 | `viewer_removed` | `live_gateway/service.py` (`remove_viewer`) | `{ "roomId": str, "userId": str }` — the app whose user matches `userId` leaves the live. |
 | `live_pinned` | `live_gateway/service.py` (`pin_message`) | `{ "roomId": str, "pinnedMessage": LiveChatMessageResponse \| null }` (`null` = unpinned). |
