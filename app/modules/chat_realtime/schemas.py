@@ -42,9 +42,21 @@ class DmSendRequest(BaseModel):
         if self.messageType == "reel":
             if not (self.videoId or "").strip():
                 raise ValueError("videoId is required to share a reel")
+        elif self.messageType == "image":
+            # A photo uploaded first through POST /api/dm/media; the caption is optional.
+            if not (self.mediaUrl or "").strip():
+                raise ValueError("mediaUrl is required to send a photo")
         elif not self.content.strip():
             raise ValueError("Message cannot be empty")
         return self
+
+
+class DmMediaUploadResponse(BaseModel):
+    """A photo stored for a chat; send it with messageType "image" and this mediaUrl."""
+
+    mediaUrl: str
+    width: int
+    height: int
 
 
 class DmReelPreview(BaseModel):

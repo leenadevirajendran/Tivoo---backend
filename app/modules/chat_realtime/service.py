@@ -1,14 +1,20 @@
 from __future__ import annotations
+import io
+import uuid
+
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.exceptions import AppError, BadRequestError, ForbiddenError, NotFoundError
+from app.core.config import get_settings
 from app.core.security import utc_now
 from app.models.user import User
 from app.models.video import Video
 from app.modules.chat_realtime.models import DmConversation, DmMessage, LiveChatMessage
 from app.modules.chat_realtime.schemas import (
+    DmMediaUploadResponse,
     DmConversationResponse,
     DmInboxResponse,
     DmMessageResponse,
@@ -23,6 +29,7 @@ from app.modules.live_gateway.models import LiveRoom, LiveRoomBan
 from app.modules.notifications_fcm.service import notification_service
 from app.realtime.connection_manager import realtime_hub
 from app.services.settings_service import settings_service
+from app.services.storage_service import storage_service
 
 
 def _muted_message(until) -> str:
@@ -252,9 +259,16 @@ class ChatRealtimeService:
             media_url = None
             clean_text = "Sent a reel"
             shared_video.shares_count += 1
+        elif payload.messageType == "image":
+            media_url = (payload.mediaUrl or "").strip()
+            # Only photos this sender uploaded for chats, never an outside link.
+            if not media_url.startswith(storage_service.build_public_url(f"dm/{sender.id}/")):
+                raise BadRequestError("Upload the photo first")
+            stored_content = payload.content.strip()
+            clean_text = stored_content or "📷 Photo"
         else:
             stored_content = payload.content.strip()
-            media_url = payload.mediaUrl.strip() if payload.mediaUrl else None
+            media_url = None
             clean_text = stored_content
 
         msg = DmMessage(
@@ -286,9 +300,36 @@ class ChatRealtimeService:
             sender=sender,
             recipient_id=recipient.id,
             conversation_id=conv.id,
-            preview_text="Sent you a reel" if shared_video is not None else clean_text,
+            preview_text=(
+                "Sent you a reel"
+                if shared_video is not None
+                else ("📷 Sent you a photo" if payload.messageType == "image" else clean_text)
+            ),
         )
         return serialized
+
+    _DM_PHOTO_MAX_SIDE = 1600
+
+    def upload_dm_media(self, sender: User, raw_bytes: bytes) -> DmMediaUploadResponse:
+        """Check it really is a picture, fix its rotation, shrink big photos and store it."""
+        settings = get_settings()
+        if not raw_bytes:
+            raise BadRequestError("The photo is empty")
+        if len(raw_bytes) > settings.max_image_upload_bytes:
+            raise BadRequestError(f"Photos can be up to {settings.max_image_upload_mb} MB")
+        try:
+            with Image.open(io.BytesIO(raw_bytes)) as img:
+                img = ImageOps.exif_transpose(img)
+                rgb = img.convert("RGB")
+                rgb.thumbnail((self._DM_PHOTO_MAX_SIDE, self._DM_PHOTO_MAX_SIDE), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                rgb.save(buf, format="JPEG", quality=85, optimize=True)
+                width, height = rgb.size
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+            raise BadRequestError("That file isn't a photo we can send") from exc
+        key = f"dm/{sender.id}/{uuid.uuid4().hex}.jpg"
+        url = storage_service.save_bytes(buf.getvalue(), key, content_type="image/jpeg")
+        return DmMediaUploadResponse(mediaUrl=url, width=width, height=height)
 
     def list_conversations(self, db: Session, user: User) -> DmInboxResponse:
         rows = list(

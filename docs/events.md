@@ -85,7 +85,7 @@ Every server-pushed `realtime_hub` message uses the standard envelope:
 | Frame `type` | Payload Fields | Auth Required | Backend Behavior |
 |---|---|---|---|
 | `ping` | `{ "type": "ping" }` | Yes | Replies directly with `{ "event": "pong", "data": {} }`. |
-| `send_dm` | `{ "type": "send_dm", "recipientId": str, "messageType": "text" \| "image" \| "heart" \| "reel", "content": str, "mediaUrl": str \| null, "videoId": str \| null }` | Yes | Persists `DmMessage` and pushes `dm_message` to both recipient and sender. For `reel`, `videoId` is required and `content` is ignored. |
+| `send_dm` | `{ "type": "send_dm", "recipientId": str, "messageType": "text" \| "image" \| "heart" \| "reel", "content": str, "mediaUrl": str \| null, "videoId": str \| null }` | Yes | Persists `DmMessage` and pushes `dm_message` to both recipient and sender. For `reel`, `videoId` is required and `content` is ignored. For `image`, `mediaUrl` must be a photo the sender uploaded with `POST /api/dm/media` (`content` is an optional caption); other types ignore `mediaUrl`. |
 
 ### Server -> Client Events
 

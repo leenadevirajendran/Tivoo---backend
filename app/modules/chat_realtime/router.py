@@ -1,5 +1,5 @@
 from __future__ import annotations
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
@@ -9,6 +9,7 @@ from app.db.session import SessionLocal, get_db
 from app.models.user import User
 from app.modules.chat_realtime.schemas import (
     DmInboxResponse,
+    DmMediaUploadResponse,
     DmMessageResponse,
     DmSendRequest,
     DmThreadListResponse,
@@ -94,6 +95,16 @@ def send_dm_message(
 ) -> DmMessageResponse:
     """Persist a DM in MySQL, broadcast over WebSocket, and dispatch FCM push notification."""
     return chat_realtime_service.send_dm(db, current_user, peer_id, payload)
+
+
+@dm_router.post("/media", response_model=DmMediaUploadResponse, status_code=status.HTTP_201_CREATED)
+async def upload_dm_media(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+) -> DmMediaUploadResponse:
+    """Upload a photo for a chat. Then send it with messageType "image" and the returned mediaUrl."""
+    raw = await file.read()
+    return chat_realtime_service.upload_dm_media(current_user, raw)
 
 
 @dm_router.post("/conversations/{conversation_id}/read")
