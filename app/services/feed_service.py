@@ -443,6 +443,13 @@ class FeedService:
         blocked = settings_service.blocked_ids(db, viewer.id if viewer else None)
         if blocked:
             conditions.append(Video.author_id.not_in(blocked))
+        # Muted accounts leave the feeds, but their own profile still shows their posts.
+        if not author_id and viewer:
+            from app.services.profile_service import profile_service
+
+            muted = profile_service.muted_ids(db, viewer.id)
+            if muted:
+                conditions.append(Video.author_id.not_in(muted))
 
         if author_id:
             target_author = db.get(User, author_id)

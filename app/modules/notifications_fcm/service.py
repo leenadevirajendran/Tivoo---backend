@@ -32,6 +32,10 @@ _PUSH_PREFERENCE = {
     "gift_received": "notifyGifts",
 }
 
+# Alerts about someone's own activity that muting them silences (likes, comments,
+# messages and gifts aimed at you still come through, like Instagram).
+_MUTABLE_TYPES = {"live_started", "pk_started"}
+
 
 class NotificationService:
     """Persistent notification inbox + real Firebase Cloud Messaging HTTP v1 dispatcher."""
@@ -228,6 +232,11 @@ class NotificationService:
         """Save to the recipient's inbox and push to their devices unless they muted this type."""
         if settings_service.is_blocked(db, actor_id, recipient_id):
             return None
+        if notification_type in _MUTABLE_TYPES and actor_id:
+            from app.services.profile_service import profile_service
+
+            if actor_id in profile_service.muted_ids(db, recipient_id):
+                return None
         preferences = settings_service.get_preferences(db, recipient_id)
         push_key = _PUSH_PREFERENCE.get(notification_type)
         push_allowed = not preferences.notifyMuteAll and (

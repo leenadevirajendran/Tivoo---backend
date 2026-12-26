@@ -25,6 +25,18 @@ from app.realtime.connection_manager import realtime_hub
 from app.services.settings_service import settings_service
 
 
+def _muted_message(until) -> str:
+    """'The host muted you for 4 more minutes' / '... for the rest of this live'."""
+    if until is None:
+        return "The host muted you for the rest of this live"
+    from app.core.security import utc_now
+
+    minutes = max(1, int((until - utc_now()).total_seconds() + 59) // 60)
+    if minutes >= 60:
+        return "The host muted you for about an hour"
+    return f"The host muted you for {minutes} more minute{'s' if minutes != 1 else ''}"
+
+
 class ChatRealtimeService:
     """Persists and broadcasts live stream chat/barrage comments and 1-on-1 DMs."""
 
@@ -125,6 +137,12 @@ class ChatRealtimeService:
                 )
             ):
                 raise ForbiddenError("The host removed you from this live")
+            if payload.messageType != "heart":
+                from app.modules.live_gateway.service import live_gateway_service
+
+                mute = live_gateway_service.active_mute(db, room.id, sender.id)
+                if mute is not None:
+                    raise ForbiddenError(_muted_message(mute.muted_until))
 
         msg = LiveChatMessage(
             room_id=room.id,

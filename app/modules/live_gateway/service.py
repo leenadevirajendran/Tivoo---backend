@@ -18,7 +18,7 @@ from app.modules.live_gateway.media_tokens import (
     generate_stream_key,
     issue_rtc_credentials,
 )
-from app.modules.live_gateway.models import LiveParticipant, LiveRoom, LiveRoomBan
+from app.modules.live_gateway.models import LiveParticipant, LiveRoom, LiveRoomBan, LiveRoomMute
 from app.modules.live_gateway.schemas import (
     CreateLiveRoomRequest,
     LiveRoomCreatedResponse,
@@ -27,6 +27,7 @@ from app.modules.live_gateway.schemas import (
     LiveRoomSettingsResponse,
     LiveRoomSettingsUpdate,
     LiveSummaryResponse,
+    LiveMuteResponse,
     LiveViewerListResponse,
     LiveViewerResponse,
     PinLiveMessageResponse,
@@ -575,6 +576,64 @@ class LiveGatewayService:
         )
         return {"roomId": room.id, "userId": user_id, "viewerCount": room.viewer_count}
 
+    _MUTE_MINUTES = (5, 60)
+
+    def mute_viewer(
+        self, db: Session, host: User, room_id: str, user_id: str, minutes: int | None
+    ) -> LiveMuteResponse:
+        """Stop a viewer commenting for 5 or 60 minutes, or (minutes=None) the rest of the live.
+        They keep watching. Everyone in the live hears viewer_muted."""
+        room = self._require_host_room(db, host, room_id)
+        if room.status == "ended":
+            raise BadRequestError("This live stream has ended")
+        if user_id == host.id:
+            raise BadRequestError("You can't mute yourself")
+        if minutes is not None and minutes not in self._MUTE_MINUTES:
+            raise BadRequestError("Mute for 5 minutes, 1 hour or the rest of the live")
+        if not db.get(User, user_id):
+            raise NotFoundError("User not found")
+        until = utc_now() + timedelta(minutes=minutes) if minutes else None
+        mute = db.scalar(
+            select(LiveRoomMute).where(
+                and_(LiveRoomMute.room_id == room.id, LiveRoomMute.user_id == user_id)
+            )
+        )
+        if mute is None:
+            mute = LiveRoomMute(room_id=room.id, user_id=user_id, muted_by=host.id)
+            db.add(mute)
+        mute.muted_by = host.id
+        mute.muted_until = until
+        db.commit()
+        return self._announce_mute(room.id, user_id, True, until)
+
+    def unmute_viewer(self, db: Session, host: User, room_id: str, user_id: str) -> LiveMuteResponse:
+        room = self._require_host_room(db, host, room_id)
+        mute = db.scalar(
+            select(LiveRoomMute).where(
+                and_(LiveRoomMute.room_id == room.id, LiveRoomMute.user_id == user_id)
+            )
+        )
+        if mute is not None:
+            db.delete(mute)
+            db.commit()
+        return self._announce_mute(room.id, user_id, False, None)
+
+    @staticmethod
+    def _announce_mute(room_id: str, user_id: str, muted: bool, until: datetime | None) -> LiveMuteResponse:
+        result = LiveMuteResponse(roomId=room_id, userId=user_id, isMuted=muted, mutedUntil=until)
+        realtime_hub.broadcast_room_sync(room_id, "viewer_muted", result.model_dump(mode="json"))
+        return result
+
+    @staticmethod
+    def active_mute(db: Session, room_id: str, user_id: str) -> LiveRoomMute | None:
+        """The viewer's mute in this live if it hasn't run out yet."""
+        mute = db.scalar(
+            select(LiveRoomMute).where(
+                and_(LiveRoomMute.room_id == room_id, LiveRoomMute.user_id == user_id)
+            )
+        )
+        return mute if mute is not None and mute.is_active(utc_now()) else None
+
     def pin_message(
         self, db: Session, host: User, room_id: str, message_id: str | None
     ) -> PinLiveMessageResponse:
@@ -625,6 +684,15 @@ class LiveGatewayService:
             .order_by(LiveParticipant.joined_at.desc())
             .limit(limit)
         ).all()
+        # Only the host needs to know who is muted.
+        mutes: dict[str, LiveRoomMute] = {}
+        if viewer.id == room.host_id:
+            now = utc_now()
+            mutes = {
+                m.user_id: m
+                for m in db.scalars(select(LiveRoomMute).where(LiveRoomMute.room_id == room.id)).all()
+                if m.is_active(now)
+            }
         return LiveViewerListResponse(
             roomId=room.id,
             viewerCount=room.viewer_count,
@@ -636,6 +704,8 @@ class LiveGatewayService:
                     avatarUrl=user.avatar_url or "",
                     isVerified=bool(user.is_verified),
                     joinedAt=participant.joined_at,
+                    isMuted=user.id in mutes,
+                    mutedUntil=mutes[user.id].muted_until if user.id in mutes else None,
                 )
                 for participant, user in rows
             ],

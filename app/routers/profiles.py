@@ -11,6 +11,7 @@ from app.models.user import User
 from app.schemas.profile import (
     FollowListResponse,
     FollowRelationshipResponse,
+    ToggleRequest,
     UpdateProfileRequest,
     UsernameAvailabilityResponse,
     UserProfileResponse,
@@ -170,6 +171,37 @@ def list_blocked_users(
 ) -> FollowListResponse:
     """List the accounts the authenticated user has blocked."""
     return profile_service.list_blocked(db, current_user)
+
+
+@follows_router.get("/close-friends", response_model=FollowListResponse)
+def list_close_friends(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FollowListResponse:
+    """People on the authenticated user's Close Friends list."""
+    return profile_service.list_close_friends(db, current_user)
+
+
+@follows_router.put("/{user_id}/close-friend", response_model=FollowRelationshipResponse)
+def set_close_friend(
+    user_id: str,
+    payload: ToggleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FollowRelationshipResponse:
+    """Add someone you follow to Close Friends, or take them off."""
+    return profile_service.set_close_friend(db, current_user, user_id, payload.enabled)
+
+
+@follows_router.put("/{user_id}/mute", response_model=FollowRelationshipResponse)
+def set_muted(
+    user_id: str,
+    payload: ToggleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> FollowRelationshipResponse:
+    """Mute someone you follow: their posts leave your feed and their lives don't alert you."""
+    return profile_service.set_muted(db, current_user, user_id, payload.enabled)
 
 
 @follows_router.post("/{user_id}/block", response_model=FollowRelationshipResponse)

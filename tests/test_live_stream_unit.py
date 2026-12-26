@@ -429,3 +429,109 @@ def test_webhook_room_finished_ends_the_live(client, db):
     assert client.post("/api/live/livekit/webhook", content=raw, headers=headers).json() == {"result": "ended"}
     db.expire_all()
     assert db.get(LiveRoom, "room1").status == "ended"
+
+
+# ── Muting a viewer in live chat ────────────────────────────────────────────
+
+
+def test_host_mutes_and_unmutes_a_viewer_in_chat(client, db):
+    host, anna = _user(db, "host"), _user(db, "anna")
+    _room(db, host)
+    client.post("/api/live/rooms/room1/join", headers=_auth(anna))
+
+    muted = client.post(
+        "/api/live/rooms/room1/viewers/u_anna/mute", json={"minutes": 5}, headers=_auth(host)
+    )
+    assert muted.status_code == 200, muted.text
+    assert muted.json()["isMuted"] is True and muted.json()["mutedUntil"]
+
+    blocked = client.post("/api/chat/live/room1/messages", json={"content": "hi"}, headers=_auth(anna))
+    assert blocked.status_code == 403
+    assert "muted you" in blocked.text
+    # Hearts still work while muted.
+    heart = client.post(
+        "/api/chat/live/room1/messages", json={"content": "heart", "messageType": "heart"}, headers=_auth(anna)
+    )
+    assert heart.status_code == 201, heart.text
+
+    viewers = client.get("/api/live/rooms/room1/viewers", headers=_auth(host)).json()["viewers"]
+    assert viewers[0]["isMuted"] is True
+
+    assert client.delete("/api/live/rooms/room1/viewers/u_anna/mute", headers=_auth(host)).status_code == 200
+    again = client.post("/api/chat/live/room1/messages", json={"content": "back"}, headers=_auth(anna))
+    assert again.status_code == 201, again.text
+
+
+def test_mute_runs_out_and_only_the_host_can_mute(client, db):
+    host, anna = _user(db, "host"), _user(db, "anna")
+    _room(db, host)
+    # Only 5 / 60 minutes or the whole live.
+    assert client.post(
+        "/api/live/rooms/room1/viewers/u_anna/mute", json={"minutes": 7}, headers=_auth(host)
+    ).status_code == 400
+    assert client.post(
+        "/api/live/rooms/room1/viewers/u_host/mute", json={"minutes": None}, headers=_auth(anna)
+    ).status_code in (403, 404)
+
+    client.post("/api/live/rooms/room1/viewers/u_anna/mute", json={"minutes": None}, headers=_auth(host))
+    from app.modules.live_gateway.models import LiveRoomMute
+
+    mute = db.scalar(select(LiveRoomMute))
+    assert mute.muted_until is None  # rest of the live
+    mute.muted_until = utc_now() - timedelta(seconds=1)  # pretend it ran out
+    db.commit()
+    ok = client.post("/api/chat/live/room1/messages", json={"content": "free"}, headers=_auth(anna))
+    assert ok.status_code == 201, ok.text
+
+
+# ── Close Friends and Mute on people you follow ─────────────────────────────
+
+
+def test_close_friends_and_mute_are_saved_for_people_you_follow(client, db):
+    me, anna, bala = _user(db, "me"), _user(db, "anna"), _user(db, "bala")
+    _follow(db, me, anna)
+
+    cf = client.put("/api/follows/u_anna/close-friend", json={"enabled": True}, headers=_auth(me))
+    assert cf.status_code == 200, cf.text
+    assert cf.json()["isCloseFriend"] is True
+    listed = client.get("/api/follows/close-friends", headers=_auth(me)).json()
+    assert [i["userId"] for i in listed["items"]] == ["u_anna"]
+
+    mute = client.put("/api/follows/u_anna/mute", json={"enabled": True}, headers=_auth(me))
+    assert mute.status_code == 200 and mute.json()["isMuted"] is True
+    # The flags come back with their profile relationship.
+    rel = client.put("/api/follows/u_anna/close-friend", json={"enabled": False}, headers=_auth(me)).json()
+    assert rel["isCloseFriend"] is False and rel["isMuted"] is True
+
+    # Only for people you follow.
+    assert client.put("/api/follows/u_bala/mute", json={"enabled": True}, headers=_auth(me)).status_code == 400
+
+
+def test_muted_accounts_leave_the_feed_and_live_alerts(db):
+    from app.models.video import Video
+    from app.modules.notifications_fcm.service import notification_service
+    from app.services.feed_service import feed_service
+
+    me, anna, bala = _user(db, "me"), _user(db, "anna"), _user(db, "bala")
+    _follow(db, me, anna)
+    _follow(db, me, bala)
+    for vid, author in (("v_anna", anna), ("v_bala", bala)):
+        db.add(Video(id=vid, author_id=author.id, caption=vid, audience="Public", video_url=f"/m/{vid}.mp4"))
+    db.commit()
+    db.scalar(select(Follow).where(Follow.follower_id == me.id, Follow.following_id == anna.id)).is_muted = True
+    db.commit()
+
+    following = feed_service.get_feed(db, me, feed_type="following")
+    assert [v.id for v in following.videos] == ["v_bala"]
+    # Their own profile still shows their posts.
+    profile = feed_service.get_feed(db, me, author_id=anna.id)
+    assert [v.id for v in profile.videos] == ["v_anna"]
+
+    silenced = notification_service.dispatch_notification(
+        db, me.id, "live_started", "anna is live", "Join now", actor_id=anna.id
+    )
+    assert silenced is None
+    liked = notification_service.dispatch_notification(
+        db, me.id, "video_like", "anna liked your reel", "", actor_id=anna.id
+    )
+    assert liked is not None

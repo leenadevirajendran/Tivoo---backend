@@ -99,3 +99,30 @@ class LiveRoomBan(Base):
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+
+
+class LiveRoomMute(Base):
+    """A viewer the host muted in one live: they can still watch but can't comment
+    until ``muted_until`` (null = for the rest of this live)."""
+
+    __tablename__ = "live_room_mutes"
+    __table_args__ = (
+        UniqueConstraint("room_id", "user_id", name="uq_live_room_mute"),
+        MYSQL_TABLE_ARGS,
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    room_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("live_rooms.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    muted_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    muted_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+
+    def is_active(self, now: datetime) -> bool:
+        return self.muted_until is None or self.muted_until > now

@@ -19,6 +19,8 @@ from app.modules.live_gateway.schemas import (
     LiveRoomResponse,
     LiveRoomSettingsResponse,
     LiveRoomSettingsUpdate,
+    LiveMuteRequest,
+    LiveMuteResponse,
     LiveSummaryResponse,
     LiveViewerListResponse,
     PinLiveMessageRequest,
@@ -208,6 +210,29 @@ def remove_live_viewer(
 ) -> dict[str, int | str]:
     """Host only: remove a viewer from this live. The host is taken from the token."""
     return live_gateway_service.remove_viewer(db, current_user, room_id, user_id)
+
+
+@router.post("/rooms/{room_id}/viewers/{user_id}/mute", response_model=LiveMuteResponse)
+def mute_viewer(
+    room_id: str,
+    user_id: str,
+    payload: LiveMuteRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LiveMuteResponse:
+    """Host only: stop a viewer commenting (5 or 60 minutes, or null for the rest of the live)."""
+    return live_gateway_service.mute_viewer(db, current_user, room_id, user_id, payload.minutes)
+
+
+@router.delete("/rooms/{room_id}/viewers/{user_id}/mute", response_model=LiveMuteResponse)
+def unmute_viewer(
+    room_id: str,
+    user_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> LiveMuteResponse:
+    """Host only: let a muted viewer comment again."""
+    return live_gateway_service.unmute_viewer(db, current_user, room_id, user_id)
 
 
 @router.get("/rooms/{room_id}/summary", response_model=LiveSummaryResponse)

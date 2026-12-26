@@ -83,6 +83,10 @@ class FollowRelationshipResponse(BaseModel):
     followedAt: datetime | None = None
 
 
+class ToggleRequest(BaseModel):
+    enabled: bool
+
+
 class FollowListResponse(BaseModel):
     items: list[FollowRelationshipResponse]
     total: int

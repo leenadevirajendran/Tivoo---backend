@@ -285,6 +285,74 @@ class ProfileService:
         ]
         return FollowListResponse(items=items, total=len(items))
 
+    def _following_row(self, db: Session, current_user: User, target_user_id: str) -> tuple[Follow, User]:
+        """My accepted follow of them; Close Friends and Mute are kept on it."""
+        target = db.get(User, target_user_id)
+        if target is None or not target.is_active:
+            raise NotFoundError("User not found")
+        row = db.scalar(
+            select(Follow).where(
+                and_(Follow.follower_id == current_user.id, Follow.following_id == target.id)
+            )
+        )
+        if row is None or row.status != "following":
+            raise BadRequestError("Follow them first")
+        return row, target
+
+    def set_close_friend(
+        self, db: Session, current_user: User, target_user_id: str, enabled: bool
+    ) -> FollowRelationshipResponse:
+        row, target = self._following_row(db, current_user, target_user_id)
+        row.is_close_friend = enabled
+        db.commit()
+        return self._build_relationship_response(db, current_user.id, target)
+
+    def set_muted(
+        self, db: Session, current_user: User, target_user_id: str, enabled: bool
+    ) -> FollowRelationshipResponse:
+        """Muted: their posts leave my feed and I'm not alerted when they go live."""
+        row, target = self._following_row(db, current_user, target_user_id)
+        row.is_muted = enabled
+        db.commit()
+        return self._build_relationship_response(db, current_user.id, target)
+
+    def list_close_friends(self, db: Session, current_user: User) -> FollowListResponse:
+        ids = db.scalars(
+            select(Follow.following_id)
+            .where(
+                and_(
+                    Follow.follower_id == current_user.id,
+                    Follow.status == "following",
+                    Follow.is_close_friend.is_(True),
+                )
+            )
+            .order_by(Follow.created_at.desc())
+        ).all()
+        users = self._load_users_map(db, list(ids))
+        items = [
+            self._build_relationship_response(db, current_user.id, users[uid])
+            for uid in ids
+            if uid in users and users[uid].is_active
+        ]
+        return FollowListResponse(items=items, total=len(items))
+
+    @staticmethod
+    def muted_ids(db: Session, viewer_id: str | None) -> set[str]:
+        """Accounts the viewer muted."""
+        if not viewer_id:
+            return set()
+        return set(
+            db.scalars(
+                select(Follow.following_id).where(
+                    and_(
+                        Follow.follower_id == viewer_id,
+                        Follow.status == "following",
+                        Follow.is_muted.is_(True),
+                    )
+                )
+            ).all()
+        )
+
     def update_profile(self, db: Session, user: User, payload: UpdateProfileRequest) -> UserProfileResponse:
         if payload.username is not None:
             normalized = normalize_username(payload.username)

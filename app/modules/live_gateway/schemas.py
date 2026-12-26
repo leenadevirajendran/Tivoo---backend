@@ -136,6 +136,22 @@ class LiveViewerResponse(BaseModel):
     avatarUrl: str = ""
     isVerified: bool = False
     joinedAt: datetime
+    # Muted in this live's chat (host view); mutedUntil null with isMuted = rest of the live.
+    isMuted: bool = False
+    mutedUntil: datetime | None = None
+
+
+class LiveMuteRequest(BaseModel):
+    """How long to mute: 5 or 60 minutes, or null for the rest of the live."""
+
+    minutes: int | None = None
+
+
+class LiveMuteResponse(BaseModel):
+    roomId: str
+    userId: str
+    isMuted: bool
+    mutedUntil: datetime | None = None
 
 
 class LiveViewerListResponse(BaseModel):
