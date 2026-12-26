@@ -34,6 +34,9 @@ class UserProfileResponse(BaseModel):
     liveStreamsCount: int = 0
     totalViews: str = "0"
     followStatus: str = "notFollowing"
+    # Only for the person viewing: they put this account on Close Friends / muted it.
+    isCloseFriend: bool = False
+    isMuted: bool = False
     createdAt: datetime
 
 

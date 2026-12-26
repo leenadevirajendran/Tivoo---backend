@@ -507,6 +507,19 @@ def test_close_friends_and_mute_are_saved_for_people_you_follow(client, db):
     assert client.put("/api/follows/u_bala/mute", json={"enabled": True}, headers=_auth(me)).status_code == 400
 
 
+def test_profile_tells_only_the_viewer_about_their_close_friend_and_mute(client, db):
+    me, anna = _user(db, "me"), _user(db, "anna")
+    _follow(db, me, anna)
+    client.put("/api/follows/u_anna/close-friend", json={"enabled": True}, headers=_auth(me))
+    client.put("/api/follows/u_anna/mute", json={"enabled": True}, headers=_auth(me))
+
+    mine = client.get("/api/profiles/u_anna", headers=_auth(me)).json()
+    assert mine["isCloseFriend"] is True and mine["isMuted"] is True
+    # Anna looking at her own profile sees nothing about my lists.
+    hers = client.get("/api/profiles/u_anna", headers=_auth(anna)).json()
+    assert hers["isCloseFriend"] is False and hers["isMuted"] is False
+
+
 def test_muted_accounts_leave_the_feed_and_live_alerts(db):
     from app.models.video import Video
     from app.modules.notifications_fcm.service import notification_service

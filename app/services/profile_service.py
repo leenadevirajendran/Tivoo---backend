@@ -125,7 +125,7 @@ class ProfileService:
         viewer_id: str | None = None,
         include_private_contact: bool = False,
     ) -> UserProfileResponse:
-        follow_status, _, _ = self.resolve_follow_status(db, viewer_id, user.id)
+        follow_status, _, outgoing = self.resolve_follow_status(db, viewer_id, user.id)
         is_owner = viewer_id == user.id or include_private_contact
         posts_count = db.scalar(select(func.count(Video.id)).where(Video.author_id == user.id)) or 0
         followers_count, following_count = self._compute_follow_counts(db, user.id)
@@ -159,6 +159,8 @@ class ProfileService:
             liveStreamsCount=user.live_streams_count,
             totalViews=format_compact_count(user.total_views),
             followStatus=follow_status,
+            isCloseFriend=bool(outgoing and outgoing.is_close_friend),
+            isMuted=bool(outgoing and outgoing.is_muted),
             createdAt=user.created_at,
         )
 
