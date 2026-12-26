@@ -21,6 +21,7 @@ from app.models.user import Follow, User
 from app.modules.chat_realtime.models import LiveChatMessage
 from app.modules.live_gateway import livekit_admin
 from app.modules.live_gateway.models import LiveParticipant, LiveRoom, LiveRoomBan
+from app.modules.wallet_gifts.models import GiftCatalog, GiftTransaction
 
 PASSWORD_HASH = hash_password("Passw0rd!")
 LK_KEY = "APItestkey"
@@ -307,6 +308,32 @@ def test_summary_counts_for_the_host(client, db):
     assert data["peakViewers"] == 2 and data["totalViewers"] == 2
     assert data["likesCount"] == 1 and data["commentsCount"] == 1 and data["newFollowers"] == 1
     assert client.get("/api/live/rooms/room1/summary", headers=_auth(a)).status_code == 403
+
+
+def test_summary_adds_up_stars_spent_in_the_room(client, db):
+    host, a, b = _user(db, "host"), _user(db, "anna"), _user(db, "bala")
+    _room(db, host)
+    _room(db, b, room_id="room2")
+    rose = GiftCatalog(code="rose", name="Rose", coin_cost=10, diamond_value=5)
+    db.add(rose)
+    db.flush()
+    for room_id, receiver, quantity in (("room1", host, 3), ("room1", b, 2), ("room2", b, 7)):
+        db.add(
+            GiftTransaction(
+                sender_id=a.id,
+                receiver_id=receiver.id,
+                gift_id=rose.id,
+                live_room_id=room_id,
+                quantity=quantity,
+                total_coins=rose.coin_cost * quantity,
+                diamonds_credited=rose.diamond_value * quantity,
+            )
+        )
+    db.commit()
+
+    data = client.get("/api/live/rooms/room1/summary", headers=_auth(host)).json()
+    # Gifts to anyone in room1 count; room2's gift doesn't.
+    assert data["totalGiftsStars"] == 50
 
 
 def test_ending_closes_the_livekit_room(client, db, livekit):

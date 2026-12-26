@@ -156,5 +156,7 @@ class LiveSummaryResponse(BaseModel):
     commentsCount: int
     newFollowers: int
     totalGiftsDiamonds: int
+    # Stars (coins) people spent on gifts in this room.
+    totalGiftsStars: int = 0
     startedAt: datetime | None = None
     endedAt: datetime | None = None

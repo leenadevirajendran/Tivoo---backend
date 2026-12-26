@@ -33,6 +33,7 @@ from app.modules.live_gateway.schemas import (
     RtcTokenResponse,
 )
 from app.modules.notifications_fcm.service import notification_service
+from app.modules.wallet_gifts.models import GiftTransaction
 from app.realtime.connection_manager import realtime_hub
 from app.services.settings_service import settings_service
 
@@ -682,6 +683,15 @@ class LiveGatewayService:
                 )
                 or 0
             )
+        # Stars spent on every gift sent in this room, from the stored gift records.
+        total_stars = int(
+            db.scalar(
+                select(func.coalesce(func.sum(GiftTransaction.total_coins), 0)).where(
+                    GiftTransaction.live_room_id == room.id
+                )
+            )
+            or 0
+        )
         return LiveSummaryResponse(
             roomId=room.id,
             status=room.status,
@@ -692,6 +702,7 @@ class LiveGatewayService:
             commentsCount=comments,
             newFollowers=new_followers,
             totalGiftsDiamonds=room.total_gifts_diamonds,
+            totalGiftsStars=total_stars,
             startedAt=room.started_at,
             endedAt=room.ended_at,
         )
