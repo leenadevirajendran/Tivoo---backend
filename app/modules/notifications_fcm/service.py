@@ -39,7 +39,9 @@ _MUTABLE_TYPES = {"live_started", "pk_started"}
 
 # Private messages are announced only on the phone ("2 new messages") and through the
 # Messages badge, never stored in the Notifications list. Old rows of this type are hidden.
-_INBOX_ONLY_TYPES = ("dm_received",)
+# Kept out of the Notifications list and its unread count: messages have the inbox, and
+# follow requests have their own "Follow requests" row. Push alerts still go out.
+_INBOX_ONLY_TYPES = ("dm_received", "follow_request")
 
 
 class NotificationService:

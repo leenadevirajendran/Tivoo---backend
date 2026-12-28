@@ -225,11 +225,13 @@ def test_private_account_posts_counts_and_notifications(sqlite_db: Session) -> N
     # Bob requests to follow Alice -> creates follow_request notification for Alice
     req_rel = profile_service.follow_user(sqlite_db, bob, alice.id)
     assert req_rel.status == "requested"
+    # The request is saved (and pushed), but the app shows it in the "Follow requests" row,
+    # not in the Notifications list or its badge.
+    from app.modules.notifications_fcm.models import PushNotification
+    saved = sqlite_db.query(PushNotification).filter_by(user_id=alice.id).one()
+    assert saved.notification_type == "follow_request" and saved.actor_id == bob.id
     alice_notifs = notification_service.list_notifications(sqlite_db, alice)
-    assert alice_notifs.unreadCount == 1
-    assert alice_notifs.notifications[0].notificationType == "follow_request"
-    assert alice_notifs.notifications[0].actorName == "Bob"
-    assert alice_notifs.notifications[0].actorAvatar == "/media/bob.jpg"
+    assert alice_notifs.unreadCount == 0 and alice_notifs.notifications == []
 
     # Alice accepts Bob's request -> creates follow_request_accepted notification for Bob
     profile_service.accept_follow_request(sqlite_db, alice, bob.id)
@@ -248,11 +250,11 @@ def test_private_account_posts_counts_and_notifications(sqlite_db: Session) -> N
     alice_notifs = notification_service.list_notifications(sqlite_db, alice)
     types = [n.notificationType for n in alice_notifs.notifications]
     assert types[:2] == ["video_comment", "video_like"]
-    assert alice_notifs.unreadCount == 3
+    assert alice_notifs.unreadCount == 2
     res_read = notification_service.mark_read(
         sqlite_db, alice, notification_id=alice_notifs.notifications[0].id
     )
-    assert res_read.unreadCount == 2
+    assert res_read.unreadCount == 1
 
     # Unfollow + public follow -> new_follower notification
     profile_service.unfollow_user(sqlite_db, bob, alice.id)
@@ -260,4 +262,4 @@ def test_private_account_posts_counts_and_notifications(sqlite_db: Session) -> N
     profile_service.follow_user(sqlite_db, bob, alice.id)
     alice_notifs_after = notification_service.list_notifications(sqlite_db, alice)
     assert alice_notifs_after.notifications[0].notificationType == "new_follower"
-    assert alice_notifs_after.unreadCount == 3
+    assert alice_notifs_after.unreadCount == 2

@@ -111,3 +111,20 @@ def test_messages_never_show_in_notifications_and_phone_alerts_hide_the_text(cli
     assert all("secret" not in p["body"] for p in pushed)
     alerts = client.get("/api/notifications", headers=_auth(bala)).json()
     assert alerts["notifications"] == [] and alerts["unreadCount"] == 0
+
+
+def test_follow_requests_stay_out_of_the_notifications_list(client, db):
+    from app.modules.notifications_fcm.models import PushNotification
+
+    anna, bala = _user(db, "anna"), _user(db, "bala")
+    db.add_all([
+        PushNotification(user_id=bala.id, actor_id=anna.id, notification_type="follow_request",
+                         title="requested to follow you", body="", data_payload={}),
+        PushNotification(user_id=bala.id, actor_id=anna.id, notification_type="follow_request_accepted",
+                         title="accepted your request", body="", data_payload={}),
+    ])
+    db.commit()
+
+    alerts = client.get("/api/notifications", headers=_auth(bala)).json()
+    assert [n["notificationType"] for n in alerts["notifications"]] == ["follow_request_accepted"]
+    assert alerts["unreadCount"] == 1
