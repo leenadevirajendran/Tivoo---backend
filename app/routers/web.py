@@ -18,7 +18,14 @@ templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 @router.get("/", response_class=HTMLResponse)
 def render_portal(request: Request) -> HTMLResponse:
-    """Serve the responsive Tivoo creator studio & feed portal backed by MySQL."""
+    """Serve the responsive Tivoo creator studio & feed portal backed by MySQL.
+
+    On tivoo.in itself this is the public Tivoo home page instead.
+    """
+    from app.routers.share import is_share_host, render_home
+
+    if is_share_host(request):
+        return render_home(request)
     settings = get_settings()
     return templates.TemplateResponse(
         request=request,

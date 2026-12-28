@@ -29,6 +29,7 @@ from app.routers import (
     follows_router,
     profiles_router,
     settings_router,
+    share_router,
     users_router,
     videos_router,
     web_router,
@@ -174,6 +175,7 @@ def create_app() -> FastAPI:
     app.include_router(leaderboard_router)
     app.include_router(vip_router)
     app.include_router(notifications_router)
+    app.include_router(share_router)
 
     return app
 

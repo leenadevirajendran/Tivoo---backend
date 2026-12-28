@@ -98,6 +98,24 @@ curl -s https://api.tivoo.in/api/health                          # livekitConfig
 > Never run `certbot --nginx -d api.tivoo.in` against the `tivoo` site again: certbot rewrites
 > the IP block. Renewal (`certbot renew`) is safe.
 
+## Share links on tivoo.in (one time)
+
+Needs the GoDaddy record `A @ -> 72.62.66.99` (and `www` pointing to `tivoo.in`). The pages
+come from the API (`app/routers/share.py`), so later updates only need the normal deploy.
+
+```bash
+cd /opt/tivoo-backend && git pull origin main && systemctl restart tivoo-api
+cp deploy/nginx-tivoo-web.conf /etc/nginx/sites-available/tivoo-web
+ln -sf /etc/nginx/sites-available/tivoo-web /etc/nginx/sites-enabled/tivoo-web
+nginx -t && systemctl reload nginx
+certbot --nginx -d tivoo.in -d www.tivoo.in --redirect
+```
+
+Check: `curl -s https://tivoo.in/.well-known/assetlinks.json` and open
+`https://tivoo.in/u/<username>` in a browser. certbot only edits the `tivoo-web` site because
+only it has these names. When the app gets a release signing key, put its SHA-256 in
+`ANDROID_SHA256_FINGERPRINTS` (and the new package name in `ANDROID_PACKAGE_NAME`) in `.env`.
+
 ## Hostinger Firewall Check
 In Hostinger hPanel -> **Security -> Firewall**, ensure inbound TCP ports **22** (SSH), **80** (HTTP), and **443** (HTTPS) are allowed.
 For live video also allow **TCP 7881** and **UDP 50000-60000**. Do not open 7880 (nginx proxies it).
