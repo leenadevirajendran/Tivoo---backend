@@ -354,16 +354,24 @@ class ChatRealtimeService:
                 db=db, sender=sender, recipient_id=recipient.id, room_id=stored_content, topic=invite_topic
             )
             return serialized
+        unread_from_sender = int(
+            db.scalar(
+                select(func.count())
+                .select_from(DmMessage)
+                .where(
+                    DmMessage.conversation_id == conv.id,
+                    DmMessage.sender_id == sender.id,
+                    DmMessage.is_read.is_(False),
+                )
+            )
+            or 0
+        )
         notification_service.notify_dm_received(
             db=db,
             sender=sender,
             recipient_id=recipient.id,
             conversation_id=conv.id,
-            preview_text=(
-                "Sent you a reel"
-                if shared_video is not None
-                else ("📷 Sent you a photo" if payload.messageType == "image" else clean_text)
-            ),
+            unread_from_sender=unread_from_sender,
         )
         return serialized
 

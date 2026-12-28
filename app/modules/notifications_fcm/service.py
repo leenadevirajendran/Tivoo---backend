@@ -37,6 +37,10 @@ _PUSH_PREFERENCE = {
 # messages and gifts aimed at you still come through, like Instagram).
 _MUTABLE_TYPES = {"live_started", "pk_started"}
 
+# Private messages are announced only on the phone ("2 new messages") and through the
+# Messages badge, never stored in the Notifications list. Old rows of this type are hidden.
+_INBOX_ONLY_TYPES = ("dm_received",)
+
 
 class NotificationService:
     """Persistent notification inbox + real Firebase Cloud Messaging HTTP v1 dispatcher."""
@@ -133,7 +137,11 @@ class NotificationService:
         page_size: int = 20,
         unread_only: bool = False,
     ) -> NotificationListResponse:
-        base_filter = [PushNotification.user_id == user.id]
+        # Messages have their own inbox and badge; they never show in Notifications.
+        base_filter = [
+            PushNotification.user_id == user.id,
+            PushNotification.notification_type.notin_(_INBOX_ONLY_TYPES),
+        ]
         if unread_only:
             base_filter.append(PushNotification.is_read.is_(False))
 
@@ -147,6 +155,7 @@ class NotificationService:
                 .where(
                     PushNotification.user_id == user.id,
                     PushNotification.is_read.is_(False),
+                    PushNotification.notification_type.notin_(_INBOX_ONLY_TYPES),
                 )
             )
             or 0
@@ -214,6 +223,7 @@ class NotificationService:
                 .where(
                     PushNotification.user_id == user.id,
                     PushNotification.is_read.is_(False),
+                    PushNotification.notification_type.notin_(_INBOX_ONLY_TYPES),
                 )
             )
             or 0
@@ -488,21 +498,44 @@ class NotificationService:
         sender: User,
         recipient_id: str,
         conversation_id: str,
-        preview_text: str,
+        unread_from_sender: int,
     ) -> None:
-        self.dispatch_notification(
-            db=db,
-            recipient_id=recipient_id,
-            notification_type="dm_received",
-            title=sender.name,
-            body=preview_text[:180] or f"@{sender.username} sent you a message",
+        """Phone alert for a new message. It never contains the message itself, only
+        "1 new message" / "3 new messages", and it is not added to Notifications."""
+        if settings_service.is_blocked(db, sender.id, recipient_id):
+            return
+        preferences = settings_service.get_preferences(db, recipient_id)
+        if preferences.notifyMuteAll or not preferences.notifyMessages:
+            return
+        count = max(1, unread_from_sender)
+        tokens = list(
+            db.scalars(
+                select(DevicePushToken.fcm_token).where(
+                    and_(DevicePushToken.user_id == recipient_id, DevicePushToken.is_active.is_(True))
+                )
+            ).all()
+        )
+        if not tokens:
+            return
+        outcome = fcm_client.send_to_tokens(
+            tokens=tokens,
+            title=sender.username or sender.name,
+            body=f"{count} new message" if count == 1 else f"{count} new messages",
             data={
+                "type": "dm_received",
                 "conversationId": conversation_id,
                 "senderId": sender.id,
                 "senderUsername": sender.username,
+                "count": str(count),
             },
-            actor_id=sender.id,
         )
+        if outcome.invalid_tokens:
+            db.execute(
+                update(DevicePushToken)
+                .where(DevicePushToken.fcm_token.in_(outcome.invalid_tokens))
+                .values(is_active=False)
+            )
+            db.commit()
 
     def notify_chat_room_invite(
         self,

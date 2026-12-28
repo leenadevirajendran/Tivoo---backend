@@ -85,3 +85,29 @@ def test_opening_the_chat_marks_messages_seen(client, db):
     client.get("/api/dm/with/u_anna/messages", headers=_auth(bala))  # bala opens the chat
     after = client.get("/api/dm/with/u_bala/messages", headers=_auth(anna)).json()["messages"]
     assert after[0]["isRead"] is True
+
+
+def test_messages_never_show_in_notifications_and_phone_alerts_hide_the_text(client, db, monkeypatch):
+    from app.modules.notifications_fcm.fcm_client import FcmDispatchOutcome, fcm_client
+    from app.modules.notifications_fcm.models import DevicePushToken, PushNotification
+
+    anna, bala = _user(db, "anna"), _user(db, "bala")
+    db.add(DevicePushToken(user_id=bala.id, platform="android", fcm_token="tok-bala"))
+    # An old message alert from before this change stays hidden.
+    db.add(PushNotification(user_id=bala.id, actor_id=anna.id, notification_type="dm_received",
+                            title="anna", body="secret old text", data_payload={}))
+    db.commit()
+    pushed: list[dict] = []
+    monkeypatch.setattr(
+        fcm_client, "send_to_tokens",
+        lambda tokens, title, body, data: pushed.append({"title": title, "body": body}) or FcmDispatchOutcome("sent"),
+    )
+
+    for text in ("my secret", "second one"):
+        res = client.post(f"/api/dm/with/{bala.id}/messages", json={"content": text}, headers=_auth(anna))
+        assert res.status_code == 201, res.text
+
+    assert [p["body"] for p in pushed] == ["1 new message", "2 new messages"]
+    assert all("secret" not in p["body"] for p in pushed)
+    alerts = client.get("/api/notifications", headers=_auth(bala)).json()
+    assert alerts["notifications"] == [] and alerts["unreadCount"] == 0
