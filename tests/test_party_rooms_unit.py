@@ -265,3 +265,35 @@ def test_party_rooms_cannot_join_pk_battles(client, db, events):
         headers=_auth(host),
     )
     assert res.status_code in (400, 403)
+
+
+def test_chat_room_invite_is_a_card_and_its_alert_opens_the_room(client, db, events):
+    host, friend = _user(db, "host"), _user(db, "friend")
+    room_id = _create(client, host, topic="Night chat")["room"]["id"]
+
+    res = client.post(
+        f"/api/dm/with/{friend.id}/messages",
+        json={"messageType": "room_invite", "roomId": room_id},
+        headers=_auth(host),
+    )
+    assert res.status_code == 201, res.text
+    invite = res.json()["roomInvite"]
+    assert invite["roomId"] == room_id and invite["topic"] == "Night chat" and invite["isOpen"] is True
+
+    # The friend's alert is an invite with the room, not a "new message" one.
+    alerts = client.get("/api/notifications", headers=_auth(friend)).json()
+    items = alerts["notifications"]
+    kinds = [(n["notificationType"], n["data"].get("roomId")) for n in items]
+    assert ("chat_room_invite", room_id) in kinds
+    assert all(kind != "dm_received" for kind, _ in kinds)
+
+    # After the room ends the card says so, and new invites are refused.
+    client.post(f"/api/party/rooms/{room_id}/end", headers=_auth(host))
+    thread = client.get(f"/api/dm/with/{host.id}/messages", headers=_auth(friend)).json()
+    assert thread["messages"][-1]["roomInvite"]["isOpen"] is False
+    again = client.post(
+        f"/api/dm/with/{friend.id}/messages",
+        json={"messageType": "room_invite", "roomId": room_id},
+        headers=_auth(host),
+    )
+    assert again.status_code == 400

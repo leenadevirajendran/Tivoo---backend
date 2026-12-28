@@ -27,6 +27,7 @@ _PUSH_PREFERENCE = {
     "follow_request": "notifyFollowers",
     "follow_request_accepted": "notifyFollowers",
     "dm_received": "notifyMessages",
+    "chat_room_invite": "notifyMessages",
     "live_started": "notifyLive",
     "pk_started": "notifyLive",
     "gift_received": "notifyGifts",
@@ -500,6 +501,25 @@ class NotificationService:
                 "senderId": sender.id,
                 "senderUsername": sender.username,
             },
+            actor_id=sender.id,
+        )
+
+    def notify_chat_room_invite(
+        self,
+        db: Session,
+        sender: User,
+        recipient_id: str,
+        room_id: str,
+        topic: str,
+    ) -> None:
+        """Tapping it opens the chat room itself."""
+        self.dispatch_notification(
+            db=db,
+            recipient_id=recipient_id,
+            notification_type="chat_room_invite",
+            title=f"{sender.name} invited you to a chat room",
+            body=topic[:180],
+            data={"roomId": room_id, "senderId": sender.id, "senderUsername": sender.username},
             actor_id=sender.id,
         )
 

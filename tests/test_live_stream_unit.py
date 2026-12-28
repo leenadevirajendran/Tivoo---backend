@@ -548,3 +548,25 @@ def test_muted_accounts_leave_the_feed_and_live_alerts(db):
         db, me.id, "video_like", "anna liked your reel", "", actor_id=anna.id
     )
     assert liked is not None
+
+
+def test_private_account_lists_are_only_for_approved_followers(client, db):
+    me, anna, bala = _user(db, "me"), _user(db, "anna"), _user(db, "bala")
+    anna.is_private = True
+    db.commit()
+    _follow(db, bala, anna)
+
+    # Not a follower: only the counts on the profile, no lists.
+    for path in ("/api/follows/u_anna/followers", "/api/follows/u_anna/following"):
+        res = client.get(path, headers=_auth(me))
+        assert res.status_code == 403, res.text
+        assert client.get(path).status_code == 403  # signed out
+    assert client.get("/api/profiles/u_anna", headers=_auth(me)).json()["followersCountNum"] == 1
+
+    # An approved follower and the owner can see them.
+    assert client.get("/api/follows/u_anna/followers", headers=_auth(bala)).status_code == 200
+    own = client.get("/api/follows/u_anna/followers", headers=_auth(anna))
+    assert [i["userId"] for i in own.json()["items"]] == ["u_bala"]
+
+    # Public accounts stay open.
+    assert client.get("/api/follows/u_bala/following", headers=_auth(me)).status_code == 200

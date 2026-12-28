@@ -628,10 +628,26 @@ class ProfileService:
         db.refresh(follower)
         return self._build_relationship_response(db, current_user.id, follower)
 
+    def _ensure_can_see_lists(self, db: Session, target: User, viewer_id: str | None) -> None:
+        """A private account's followers and following lists are only for its approved
+        followers (and the owner). Everyone else sees just the counts on the profile."""
+        if not target.is_private or viewer_id == target.id:
+            return
+        if viewer_id:
+            row = db.scalar(
+                select(Follow).where(
+                    and_(Follow.follower_id == viewer_id, Follow.following_id == target.id)
+                )
+            )
+            if row is not None and row.status == "following":
+                return
+        raise ForbiddenError("This account is private")
+
     def list_followers(self, db: Session, target_user_id: str, viewer_id: str | None) -> FollowListResponse:
         target = db.get(User, target_user_id)
         if not target or not target.is_active:
             raise NotFoundError("User not found")
+        self._ensure_can_see_lists(db, target, viewer_id)
 
         rows = db.scalars(
             select(Follow)
@@ -651,6 +667,7 @@ class ProfileService:
         target = db.get(User, target_user_id)
         if not target or not target.is_active:
             raise NotFoundError("User not found")
+        self._ensure_can_see_lists(db, target, viewer_id)
 
         rows = db.scalars(
             select(Follow)

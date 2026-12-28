@@ -19,6 +19,7 @@ from app.modules.chat_realtime.schemas import (
     DmInboxResponse,
     DmMessageResponse,
     DmReelPreview,
+    DmRoomInvite,
     DmSendRequest,
     DmThreadListResponse,
     LiveChatCreateRequest,
@@ -99,11 +100,41 @@ class ChatRealtimeService:
         return previews
 
     @staticmethod
+    def _room_invites(db: Session, rows: list[DmMessage]) -> dict[str, DmRoomInvite]:
+        """Details for the chat room invites in `rows`, keyed by room id."""
+        from app.modules.party_rooms.models import PartyRoom
+
+        room_ids = {r.content for r in rows if r.message_type == "room_invite" and r.content}
+        if not room_ids:
+            return {}
+        found = db.execute(
+            select(LiveRoom, PartyRoom)
+            .join(PartyRoom, PartyRoom.room_id == LiveRoom.id)
+            .options(joinedload(LiveRoom.host))
+            .where(LiveRoom.id.in_(room_ids))
+        ).all()
+        invites: dict[str, DmRoomInvite] = {}
+        for room, party in found:
+            host = room.host
+            invites[room.id] = DmRoomInvite(
+                roomId=room.id,
+                topic=party.topic,
+                hostId=room.host_id,
+                hostName=host.name if host else "Host",
+                hostAvatar=host.avatar_url if host else "",
+                isOpen=room.status != "ended",
+            )
+        return invites
+
+    @staticmethod
     def _serialize_dm_msg(
-        row: DmMessage, previews: dict[str, DmReelPreview] | None = None
+        row: DmMessage,
+        previews: dict[str, DmReelPreview] | None = None,
+        invites: dict[str, DmRoomInvite] | None = None,
     ) -> DmMessageResponse:
         sender = row.sender
         is_reel = row.message_type == "reel"
+        is_invite = row.message_type == "room_invite"
         return DmMessageResponse(
             id=row.id,
             conversationId=row.conversation_id,
@@ -113,9 +144,10 @@ class ChatRealtimeService:
             senderUsername=sender.username if sender else "creator",
             senderAvatar=sender.avatar_url if sender else "",
             messageType=row.message_type,
-            content="Shared a reel" if is_reel else row.content,
-            mediaUrl=None if is_reel else row.media_url,
+            content="Shared a reel" if is_reel else ("Chat room invite" if is_invite else row.content),
+            mediaUrl=None if (is_reel or is_invite) else row.media_url,
             reel=(previews or {}).get(row.content) if is_reel else None,
+            roomInvite=(invites or {}).get(row.content) if is_invite else None,
             isRead=row.is_read,
             readAt=row.read_at,
             createdAt=row.created_at,
@@ -251,9 +283,29 @@ class ChatRealtimeService:
             if not shared_video.allow_share and shared_video.author_id != sender.id:
                 raise ForbiddenError("The creator turned off sharing for this reel")
 
+        invite_topic = ""
+        if payload.messageType == "room_invite":
+            from app.modules.party_rooms.models import PartyRoom
+
+            invited = db.execute(
+                select(LiveRoom, PartyRoom)
+                .join(PartyRoom, PartyRoom.room_id == LiveRoom.id)
+                .where(LiveRoom.id == (payload.roomId or "").strip())
+            ).first()
+            if invited is None:
+                raise NotFoundError("Chat room not found")
+            if invited[0].status == "ended":
+                raise BadRequestError("This chat room has ended")
+            invite_topic = invited[1].topic
+
         conv = self._get_or_create_conversation(db, sender.id, recipient.id)
         now = utc_now()
-        if shared_video is not None:
+        if invite_topic:
+            # The room id is stored as the content; the card is built when the message is read.
+            stored_content = (payload.roomId or "").strip()
+            media_url = None
+            clean_text = "🎉 Chat room invite"
+        elif shared_video is not None:
             # The video id is stored as the content; the preview is built when the message is read.
             stored_content = shared_video.id
             media_url = None
@@ -290,11 +342,18 @@ class ChatRealtimeService:
             .options(joinedload(DmMessage.sender))
             .where(DmMessage.id == msg.id)
         )
-        serialized = self._serialize_dm_msg(loaded, self._reel_previews(db, [loaded], sender.id))
-        for_recipient = self._serialize_dm_msg(loaded, self._reel_previews(db, [loaded], recipient.id))
+        invites = self._room_invites(db, [loaded])
+        serialized = self._serialize_dm_msg(loaded, self._reel_previews(db, [loaded], sender.id), invites)
+        for_recipient = self._serialize_dm_msg(loaded, self._reel_previews(db, [loaded], recipient.id), invites)
 
         realtime_hub.send_to_user_sync(recipient.id, "dm_message", for_recipient.model_dump(mode="json"))
         realtime_hub.send_to_user_sync(sender.id, "dm_message", serialized.model_dump(mode="json"))
+        if invite_topic:
+            # Its own alert, which opens the room (not a "new message" one).
+            notification_service.notify_chat_room_invite(
+                db=db, sender=sender, recipient_id=recipient.id, room_id=stored_content, topic=invite_topic
+            )
+            return serialized
         notification_service.notify_dm_received(
             db=db,
             sender=sender,
@@ -460,9 +519,10 @@ class ChatRealtimeService:
         )
         rows.reverse()
         previews = self._reel_previews(db, rows, user.id)
+        invites = self._room_invites(db, rows)
         return DmThreadListResponse(
             conversationId=conv.id,
-            messages=[self._serialize_dm_msg(r, previews) for r in rows],
+            messages=[self._serialize_dm_msg(r, previews, invites) for r in rows],
             total=total,
             page=page,
             pageSize=page_size,

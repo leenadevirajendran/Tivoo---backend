@@ -31,17 +31,22 @@ class LiveChatListResponse(BaseModel):
 
 
 class DmSendRequest(BaseModel):
-    messageType: Literal["text", "image", "heart", "reel"] = "text"
+    messageType: Literal["text", "image", "heart", "reel", "room_invite"] = "text"
     content: str = Field(default="", max_length=4000)
     mediaUrl: str | None = Field(default=None, max_length=512)
     # Required when messageType is "reel": the shared video. The server fills in the preview.
     videoId: str | None = Field(default=None, max_length=36)
+    # Required when messageType is "room_invite": the chat room to join.
+    roomId: str | None = Field(default=None, max_length=36)
 
     @model_validator(mode="after")
     def _check_payload(self) -> "DmSendRequest":
         if self.messageType == "reel":
             if not (self.videoId or "").strip():
                 raise ValueError("videoId is required to share a reel")
+        elif self.messageType == "room_invite":
+            if not (self.roomId or "").strip():
+                raise ValueError("roomId is required to invite someone to a chat room")
         elif self.messageType == "image":
             # A photo uploaded first through POST /api/dm/media; the caption is optional.
             if not (self.mediaUrl or "").strip():
@@ -71,6 +76,17 @@ class DmReelPreview(BaseModel):
     authorAvatar: str = ""
 
 
+class DmRoomInvite(BaseModel):
+    """A chat room invite inside a DM. isOpen turns false once the room has ended."""
+
+    roomId: str
+    topic: str
+    hostId: str
+    hostName: str
+    hostAvatar: str = ""
+    isOpen: bool
+
+
 class DmMessageResponse(BaseModel):
     id: str
     conversationId: str
@@ -83,6 +99,7 @@ class DmMessageResponse(BaseModel):
     content: str
     mediaUrl: str | None = None
     reel: DmReelPreview | None = None
+    roomInvite: DmRoomInvite | None = None
     isRead: bool
     readAt: datetime | None = None
     createdAt: datetime
