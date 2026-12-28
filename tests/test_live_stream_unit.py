@@ -570,3 +570,42 @@ def test_private_account_lists_are_only_for_approved_followers(client, db):
 
     # Public accounts stay open.
     assert client.get("/api/follows/u_bala/following", headers=_auth(me)).status_code == 200
+
+
+def test_live_cover_accepts_only_pictures_and_stores_a_jpeg(client, db, monkeypatch):
+    import io as _io
+
+    from PIL import Image
+
+    from app.services.storage_service import storage_service
+
+    me = _user(db, "me")
+    saved: dict[str, bytes] = {}
+
+    def fake_save(data: bytes, key: str, content_type: str | None = None) -> str:
+        saved[key] = data
+        return storage_service.build_public_url(key)
+
+    monkeypatch.setattr(storage_service, "save_bytes", fake_save)
+
+    buf = _io.BytesIO()
+    Image.new("RGB", (2400, 1600), (10, 120, 200)).save(buf, format="PNG")
+    res = client.post(
+        "/api/live/rooms/cover",
+        files={"file": ("frame.png", buf.getvalue(), "image/png")},
+        headers=_auth(me),
+    )
+    assert res.status_code == 200, res.text
+    (key, data), = saved.items()
+    assert key.startswith(f"live_covers/{me.id}/") and key.endswith(".jpg")
+    with Image.open(_io.BytesIO(data)) as stored:
+        assert stored.format == "JPEG" and max(stored.size) == 1280
+
+    # A web page pretending to be a picture is refused and nothing is stored.
+    bad = client.post(
+        "/api/live/rooms/cover",
+        files={"file": ("evil.html", b"<script>alert(1)</script>", "text/html")},
+        headers=_auth(me),
+    )
+    assert bad.status_code == 400 and len(saved) == 1
+    assert client.post("/api/live/rooms/cover", files={"file": ("a.jpg", b"x", "image/jpeg")}).status_code == 401

@@ -1,13 +1,15 @@
 from __future__ import annotations
+import io
 import json
-from pathlib import Path
 from typing import Literal
 import uuid
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, Depends, File, Header, Query, Request, UploadFile, status
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.exceptions import BadRequestError, UnauthorizedError
 from app.core.security import get_current_user, get_optional_current_user
 from app.db.session import get_db
@@ -62,14 +64,31 @@ async def upload_live_cover(
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, str]:
-    """Upload a custom cover image from camera or file picker for a live stream."""
-    raw_bytes = await file.read()
+    """Upload a cover picture for a live (chosen, or taken from the camera).
+
+    Only real pictures are kept: each is checked, turned upright, shrunk and saved as a
+    JPEG, so no other kind of file can be stored or served from here.
+    """
+    settings = get_settings()
+    raw_bytes = await file.read(settings.max_image_upload_bytes + 1)
     if not raw_bytes:
         raise BadRequestError("Uploaded file is empty")
-    ext = Path(file.filename or "cover.jpg").suffix.lower() or ".jpg"
-    key = f"live_covers/{uuid.uuid4().hex}{ext}"
-    url = storage_service.save_bytes(raw_bytes, key, content_type=file.content_type)
+    if len(raw_bytes) > settings.max_image_upload_bytes:
+        raise BadRequestError(f"Covers can be up to {settings.max_image_upload_mb} MB")
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            rgb = ImageOps.exif_transpose(img).convert("RGB")
+            rgb.thumbnail((_COVER_MAX_SIDE, _COVER_MAX_SIDE), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=85, optimize=True)
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise BadRequestError("That file isn't a picture") from exc
+    key = f"live_covers/{current_user.id}/{uuid.uuid4().hex}.jpg"
+    url = storage_service.save_bytes(buf.getvalue(), key, content_type="image/jpeg")
     return {"coverUrl": url}
+
+
+_COVER_MAX_SIDE = 1280
 
 
 @router.post("/rooms", response_model=LiveRoomCreatedResponse, status_code=status.HTTP_201_CREATED)
