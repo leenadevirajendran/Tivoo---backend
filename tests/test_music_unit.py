@@ -217,3 +217,41 @@ def test_mp4_command_song_only_when_video_is_silent_or_muted():
         graph = _args_after(cmd, "-filter_complex")
         assert "amix" not in graph and "[0:a]" not in graph
         assert "[1:a]volume=0.800[aout]" in graph
+
+
+def _box(kind: bytes, payload: bytes = b"") -> bytes:
+    return (8 + len(payload)).to_bytes(4, "big") + kind + payload
+
+
+def test_faststart_check_reads_box_order(tmp_path):
+    from scripts.import_music import needs_faststart
+
+    slow = tmp_path / "slow.m4a"
+    slow.write_bytes(_box(b"ftyp", b"M4A ") + _box(b"free") + _box(b"mdat", b"\0" * 64) + _box(b"moov", b"x"))
+    quick = tmp_path / "quick.m4a"
+    quick.write_bytes(_box(b"ftyp", b"M4A ") + _box(b"moov", b"x") + _box(b"mdat", b"\0" * 64))
+    empty = tmp_path / "empty.m4a"
+    empty.write_bytes(b"")
+
+    assert needs_faststart(slow) is True
+    assert needs_faststart(quick) is False
+    assert needs_faststart(empty) is False
+
+
+def test_reencode_asks_for_faststart(monkeypatch, tmp_path):
+    import scripts.import_music as im
+
+    seen: list[list[str]] = []
+
+    class _Done:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(cmd, **_kw):
+        seen.append(cmd)
+        Path(cmd[-1]).write_bytes(b"ok")
+        return _Done()
+
+    monkeypatch.setattr(im.subprocess, "run", fake_run)
+    im.reencode("ffmpeg", tmp_path / "in.mp3", tmp_path / "out.m4a")
+    assert _args_after(seen[0], "-movflags") == "+faststart"

@@ -4,9 +4,11 @@ Run on the server after deploying:
 
     .venv/bin/python scripts/import_music.py
 
-Each song is downloaded once, re-encoded to 128 kbps AAC (smaller, quick to preview) and saved
-under `music/<slug>.m4a`. Safe to run again: songs already imported are only updated
-(title, mood, credit), and songs removed from the catalogue are hidden, not deleted.
+Each song is downloaded once, re-encoded to 128 kbps AAC (smaller, quick to preview) with the
+index at the front of the file ("faststart", so phones can start playing before the whole file
+has arrived), and saved under `music/<slug>.m4a`. Safe to run again: songs already imported are
+only updated (title, mood, credit), older copies with the index at the end are fixed in place
+without downloading again, and songs removed from the catalogue are hidden, not deleted.
 """
 from __future__ import annotations
 
@@ -44,10 +46,46 @@ def download(url: str, dest: Path) -> None:
 
 
 def reencode(ffmpeg_bin: str, source: Path, dest: Path) -> None:
-    cmd = [ffmpeg_bin, "-y", "-i", str(source), "-vn", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", str(dest)]
+    cmd = [
+        ffmpeg_bin, "-y", "-i", str(source), "-vn", "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
+        "-movflags", "+faststart", str(dest),
+    ]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if proc.returncode != 0 or not dest.exists():
         raise RuntimeError((proc.stderr or "ffmpeg failed")[-300:])
+
+
+def needs_faststart(path: Path) -> bool:
+    """True when the MP4 index ('moov') comes after the audio data ('mdat')."""
+    with path.open("rb") as f:
+        while True:
+            header = f.read(8)
+            if len(header) < 8:
+                return False
+            size = int.from_bytes(header[:4], "big")
+            kind = header[4:8]
+            if kind == b"moov":
+                return False
+            if kind == b"mdat":
+                return True
+            if size == 1:  # 64-bit box size follows
+                size = int.from_bytes(f.read(8), "big")
+                f.seek(size - 16, 1)
+            elif size < 8:
+                return False
+            else:
+                f.seek(size - 8, 1)
+
+
+def make_faststart(ffmpeg_bin: str, path: Path) -> None:
+    """Move the index to the front without re-encoding (replaces the file in place)."""
+    tmp = path.with_suffix(".faststart.m4a")
+    cmd = [ffmpeg_bin, "-y", "-i", str(path), "-c", "copy", "-movflags", "+faststart", str(tmp)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    if proc.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError((proc.stderr or "ffmpeg failed")[-300:])
+    tmp.replace(path)
 
 
 def already_stored(key: str) -> bool:
@@ -62,7 +100,7 @@ def main() -> int:
     init_db()
     catalog = load_catalog()
     db = SessionLocal()
-    imported = updated = failed = 0
+    imported = updated = failed = fixed = 0
     try:
         existing = {t.slug: t for t in db.scalars(select(MusicTrack)).all()}
         wanted = set()
@@ -86,6 +124,11 @@ def main() -> int:
                     print(f"  + {entry['title']} ({duration:.0f}s)")
                 else:
                     updated += 1
+                    local = storage_service.resolve_local_path(key)
+                    if needs_faststart(local):
+                        make_faststart(settings.ffmpeg_bin, local)
+                        fixed += 1
+                        print(f"  ~ {entry['title']}: moved index to the front")
                 if track is None:
                     track = MusicTrack(slug=slug, storage_key=key, audio_url=url)
                     db.add(track)
@@ -114,7 +157,10 @@ def main() -> int:
         db.commit()
     finally:
         db.close()
-    print(f"Songs: {imported} downloaded, {updated} already there, {failed} failed, {hidden} hidden.")
+    print(
+        f"Songs: {imported} downloaded, {updated} already there ({fixed} fixed for quick start), "
+        f"{failed} failed, {hidden} hidden."
+    )
     return 1 if failed else 0
 
 
