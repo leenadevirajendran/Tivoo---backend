@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the Tivoo MySQL backup every night at 03:30 India time
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Kolkata
+# If the VPS was off at 03:30, run once it is back.
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

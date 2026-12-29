@@ -131,6 +131,61 @@ curl -s -H "Authorization: Bearer <a login token>" https://api.tivoo.in/api/musi
 
 Mixing the song into a reel needs ffmpeg (already installed; `/api/health` shows it).
 
+## Database backups (nightly)
+
+`deploy/backup_db.sh` saves a compressed copy of the whole `tivoo` database every night at
+03:30 India time (`tivoo-backup.timer`). The app keeps running while it does. Each copy is
+checked before it is kept. The newest 7 daily and 4 weekly (Sunday) copies stay in
+`/root/tivoo-backups/db/`, readable by root only. Older ones are deleted automatically.
+
+Turn it on (once; it also makes the first backup):
+
+```bash
+cd /opt/tivoo-backend && git pull origin main && bash deploy/setup_backups.sh
+```
+
+Check:
+
+```bash
+systemctl list-timers tivoo-backup.timer --no-pager       # next run
+journalctl -u tivoo-backup.service -n 5 --no-pager -o cat  # last result ("OK: ...")
+ls -lh /root/tivoo-backups/db/daily/                       # the copies
+bash /opt/tivoo-backend/deploy/test_restore_db.sh          # prove the newest copy restores
+```
+
+`test_restore_db.sh` loads the copy into a separate `tivoo_restore_test` database, compares
+tables and row counts with the live one, then deletes the test database. The real data is
+not touched. Run it after setup and about once a month.
+
+Backup now (for example before a risky change): `systemctl start tivoo-backup.service`.
+
+### Restoring for real (only if data was lost or broken)
+
+This replaces the tables in the live database with the copy. Activity after the copy is lost.
+
+```bash
+systemctl stop tivoo-api
+bash /opt/tivoo-backend/deploy/backup_db.sh            # keep today's state too, just in case
+ls -lt /root/tivoo-backups/db/daily/                    # pick the copy to restore
+gzip -dc /root/tivoo-backups/db/daily/tivoo_YYYY-MM-DD_HHMM.sql.gz | mysql tivoo
+systemctl start tivoo-api && sleep 5 && curl -s https://api.tivoo.in/api/health
+```
+
+### Keep a copy off the server
+
+The copies live on the same VPS, so they do not survive losing the whole server. Also:
+
+- Turn on Hostinger's VPS backups (hPanel → VPS → Backups). These also cover the reel videos
+  in `storage/`, which the database backup does not include.
+- Now and then, copy the database backups to your own computer (run this on the Mac, not the VPS):
+
+  ```bash
+  mkdir -p ~/tivoo-backups && scp 'root@72.62.66.99:/root/tivoo-backups/db/daily/*.sql.gz' ~/tivoo-backups/
+  ```
+
+  These files hold users' personal data (emails, phone numbers, password hashes). Keep them
+  private and never share them or put them in a public place.
+
 ## Hostinger Firewall Check
 In Hostinger hPanel -> **Security -> Firewall**, ensure inbound TCP ports **22** (SSH), **80** (HTTP), and **443** (HTTPS) are allowed.
 For live video also allow **TCP 7881** and **UDP 50000-60000**. Do not open 7880 (nginx proxies it).

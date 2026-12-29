@@ -1,0 +1,13 @@
+[Unit]
+Description=Tivoo nightly MySQL backup
+After=mysql.service
+Wants=mysql.service
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/bin/bash /opt/tivoo-backend/deploy/backup_db.sh
+# Stay out of the app's way.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
