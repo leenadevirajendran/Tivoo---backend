@@ -411,7 +411,9 @@ class FeedService:
                     persistent_tmp = Path(tempfile.gettempdir()) / f"tivoo_job_{video_id}{ext}"
                     shutil.copy2(raw_stage_path, persistent_tmp)
                     transcode_source = persistent_tmp
-                transcoder_service.enqueue_transcode(video.id, transcode_source)
+                # Without a song, the creator's video-sound level (0 = muted) is applied here.
+                own_volume = clamp_volume(original_volume, 1.0) if track is None else 1.0
+                transcoder_service.enqueue_transcode(video.id, transcode_source, own_volume)
 
             return self._serialize_video(video, liked_video_ids=set(), followed_author_ids=set())
         finally:

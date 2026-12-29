@@ -72,6 +72,7 @@ def upload_video(
 
     With `music_id` (a song from GET /api/music) the server mixes that song into the video,
     at `music_volume` over the video's own sound at `original_volume` (both 0..1).
+    Without a song, `original_volume` still sets the video's own sound (0 = no sound).
     """
     return feed_service.upload_video(
         db=db,

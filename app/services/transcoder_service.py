@@ -138,14 +138,17 @@ class TranscoderService:
             start_seconds=choice.start_seconds,
         )
 
-    def enqueue_transcode(self, video_id: str, raw_local_path: Path) -> None:
-        """Dispatch H.264 + HLS transcoding in background thread pool."""
+    def enqueue_transcode(self, video_id: str, raw_local_path: Path, original_volume: float = 1.0) -> None:
+        """Dispatch H.264 + HLS transcoding in background thread pool.
+
+        `original_volume` (0..1) is the video's own sound when no song was picked (0 = muted).
+        """
         settings = get_settings()
         if not settings.enable_auto_transcode:
             return
-        self._get_executor().submit(self._run_transcode_job, video_id, raw_local_path)
+        self._get_executor().submit(self._run_transcode_job, video_id, raw_local_path, original_volume)
 
-    def _run_transcode_job(self, video_id: str, raw_local_path: Path) -> None:
+    def _run_transcode_job(self, video_id: str, raw_local_path: Path, original_volume: float = 1.0) -> None:
         settings = get_settings()
         work_dir = Path(tempfile.mkdtemp(prefix=f"tivoo_tr_{video_id}_"))
 
@@ -171,8 +174,10 @@ class TranscoderService:
                 has_audio=probe.has_audio,
                 duration_seconds=probe.duration_seconds,
                 mix=mix,
+                original_volume=original_volume,
             )
-            has_audio = probe.has_audio or mix is not None
+            muted = mix is None and original_volume <= 0.001
+            has_audio = (probe.has_audio and not muted) or mix is not None
 
             mp4_proc = subprocess.run(mp4_cmd, capture_output=True, text=True, timeout=300)
             if mp4_proc.returncode != 0 and mix is not None:
@@ -184,8 +189,9 @@ class TranscoderService:
                     has_audio=probe.has_audio,
                     duration_seconds=probe.duration_seconds,
                     mix=None,
+                    original_volume=mix.original_volume,
                 )
-                has_audio = probe.has_audio
+                has_audio = probe.has_audio and mix.original_volume > 0.001
                 mp4_proc = subprocess.run(mp4_cmd, capture_output=True, text=True, timeout=300)
             if mp4_proc.returncode != 0 or not mp4_out.exists():
                 raise RuntimeError(mp4_proc.stderr[-600:] if mp4_proc.stderr else "H.264 encode failed")

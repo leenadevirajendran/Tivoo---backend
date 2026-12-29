@@ -51,8 +51,12 @@ def build_mp4_command(
     has_audio: bool,
     duration_seconds: float,
     mix: MusicMix | None,
+    original_volume: float = 1.0,
 ) -> list[str]:
-    """FFmpeg command for the universal H.264 MP4, with the song mixed in when chosen."""
+    """FFmpeg command for the universal H.264 MP4, with the song mixed in when chosen.
+
+    Without a song, `original_volume` (0..1) sets the video's own sound; 0 removes it.
+    """
     video_args = [
         "-c:v", "libx264",
         "-preset", "veryfast",
@@ -67,7 +71,12 @@ def build_mp4_command(
 
     if mix is None:
         cmd = [ffmpeg_bin, "-y", "-i", str(input_path), "-vf", scale, *video_args]
-        cmd += audio_args if has_audio else ["-an"]
+        if not has_audio or original_volume <= 0.001:
+            cmd += ["-an"]
+        else:
+            if original_volume < 0.999:
+                cmd += ["-af", f"volume={original_volume:.3f}"]
+            cmd += audio_args
         cmd.append(str(output_path))
         return cmd
 

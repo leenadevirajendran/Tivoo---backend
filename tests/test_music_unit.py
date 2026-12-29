@@ -255,3 +255,34 @@ def test_reencode_asks_for_faststart(monkeypatch, tmp_path):
     monkeypatch.setattr(im.subprocess, "run", fake_run)
     im.reencode("ffmpeg", tmp_path / "in.mp3", tmp_path / "out.m4a")
     assert _args_after(seen[0], "-movflags") == "+faststart"
+
+
+def test_mp4_command_without_song_can_mute_or_lower_the_video_sound():
+    from app.services.music_service import build_mp4_command
+
+    muted = build_mp4_command("ffmpeg", Path("in.mp4"), Path("out.mp4"), True, 6.0, None, original_volume=0.0)
+    assert "-an" in muted and "-af" not in muted
+
+    half = build_mp4_command("ffmpeg", Path("in.mp4"), Path("out.mp4"), True, 6.0, None, original_volume=0.5)
+    assert _args_after(half, "-af") == "volume=0.500"
+    assert "-an" not in half
+
+    full = build_mp4_command("ffmpeg", Path("in.mp4"), Path("out.mp4"), True, 6.0, None)
+    assert "-af" not in full and "-an" not in full
+
+
+@pytest.mark.parametrize(
+    ("form", "expected"),
+    [({"original_volume": "0"}, 0.0), ({"original_volume": "0.4"}, 0.4), ({}, 1.0)],
+)
+def test_upload_without_song_passes_the_video_sound_to_processing(client, db, monkeypatch, form, expected):
+    from app.services.transcoder_service import transcoder_service
+
+    seen: list[float] = []
+    monkeypatch.setattr(get_settings(), "enable_auto_transcode", True)
+    monkeypatch.setattr(
+        transcoder_service, "enqueue_transcode", lambda _vid, _path, vol=1.0: seen.append(vol)
+    )
+    res = _upload(client, _user(db, "muter"), **form)
+    assert res.status_code in (200, 201), res.text
+    assert seen == [pytest.approx(expected)]
