@@ -6,10 +6,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import urllib.request
 
 from app.core.config import get_settings
 from app.db.session import SessionLocal
+from app.models.music import VideoMusic
 from app.models.video import Video
+from app.services.music_service import MusicMix, build_mp4_command
 from app.services.storage_service import storage_service
 
 
@@ -109,6 +112,32 @@ class TranscoderService:
                 continue
         return False
 
+    def _load_music_mix(self, db, video_id: str, work_dir: Path) -> MusicMix | None:
+        """The song chosen for this video, as a local file ready for FFmpeg, or None."""
+        choice = db.get(VideoMusic, video_id)
+        if choice is None or choice.track is None:
+            return None
+        track = choice.track
+        settings = get_settings()
+        if settings.storage_backend == "local":
+            music_path = storage_service.resolve_local_path(track.storage_key)
+        else:
+            music_path = work_dir / "music.audio"
+            try:
+                with urllib.request.urlopen(track.audio_url, timeout=60) as resp:
+                    music_path.write_bytes(resp.read())
+            except OSError:
+                return None
+        if not music_path.exists():
+            # A missing song must not lose the video: post it with its own sound.
+            return None
+        return MusicMix(
+            music_path=music_path,
+            music_volume=choice.music_volume,
+            original_volume=choice.original_volume,
+            start_seconds=choice.start_seconds,
+        )
+
     def enqueue_transcode(self, video_id: str, raw_local_path: Path) -> None:
         """Dispatch H.264 + HLS transcoding in background thread pool."""
         settings = get_settings()
@@ -132,36 +161,32 @@ class TranscoderService:
             probe = self.probe_video(raw_local_path)
             mp4_out = work_dir / "optimized.mp4"
 
-            # 1. Universal H.264 + faststart MP4 transcode (max 1080px width, even height)
-            mp4_cmd = [
+            # 1. Universal H.264 + faststart MP4 (max 1080px wide), with the creator's song
+            #    mixed in when they picked one.
+            mix = self._load_music_mix(db, video_id, work_dir)
+            mp4_cmd = build_mp4_command(
                 settings.ffmpeg_bin,
-                "-y",
-                "-i",
-                str(raw_local_path),
-                "-vf",
-                "scale='min(1080,iw)':-2",
-                "-c:v",
-                "libx264",
-                "-preset",
-                "veryfast",
-                "-crf",
-                "22",
-                "-profile:v",
-                "main",
-                "-level",
-                "4.0",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-            ]
-            if probe.has_audio:
-                mp4_cmd.extend(["-c:a", "aac", "-b:a", "128k", "-ar", "44100"])
-            else:
-                mp4_cmd.append("-an")
-            mp4_cmd.append(str(mp4_out))
+                raw_local_path,
+                mp4_out,
+                has_audio=probe.has_audio,
+                duration_seconds=probe.duration_seconds,
+                mix=mix,
+            )
+            has_audio = probe.has_audio or mix is not None
 
             mp4_proc = subprocess.run(mp4_cmd, capture_output=True, text=True, timeout=300)
+            if mp4_proc.returncode != 0 and mix is not None:
+                # Mixing failed (bad song file?): post the video with its own sound instead.
+                mp4_cmd = build_mp4_command(
+                    settings.ffmpeg_bin,
+                    raw_local_path,
+                    mp4_out,
+                    has_audio=probe.has_audio,
+                    duration_seconds=probe.duration_seconds,
+                    mix=None,
+                )
+                has_audio = probe.has_audio
+                mp4_proc = subprocess.run(mp4_cmd, capture_output=True, text=True, timeout=300)
             if mp4_proc.returncode != 0 or not mp4_out.exists():
                 raise RuntimeError(mp4_proc.stderr[-600:] if mp4_proc.stderr else "H.264 encode failed")
 
@@ -204,7 +229,7 @@ class TranscoderService:
                     "-sc_threshold",
                     "0",
                 ]
-                if probe.has_audio:
+                if has_audio:
                     hls_cmd.extend(["-c:a", "aac", "-b:a", "96k"])
                 else:
                     hls_cmd.append("-an")

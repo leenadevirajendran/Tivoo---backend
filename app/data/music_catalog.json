@@ -1,0 +1,581 @@
+{
+  "_about": "Songs offered in the video editor. Kevin MacLeod (incompetech.com), CC BY 4.0: free for commercial use with credit. Import on the server with scripts/import_music.py.",
+  "tracks": [
+    {
+      "slug": "monkeys-spinning-monkeys",
+      "title": "Monkeys Spinning Monkeys",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Monkeys%20Spinning%20Monkeys.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Monkeys Spinning Monkeys\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "carefree",
+      "title": "Carefree",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Carefree\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "fluffing-a-duck",
+      "title": "Fluffing a Duck",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Fluffing%20a%20Duck.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Fluffing a Duck\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "happy-alley",
+      "title": "Happy Alley",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Happy%20Alley.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Happy Alley\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "life-of-riley",
+      "title": "Life of Riley",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Life%20of%20Riley.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Life of Riley\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "sunshine",
+      "title": "Sunshine",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Sunshine%20A.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Sunshine\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "easy-lemon",
+      "title": "Easy Lemon",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Easy%20Lemon.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Easy Lemon\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "cheery-monday",
+      "title": "Cheery Monday",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Cheery%20Monday.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Cheery Monday\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "bright-wish",
+      "title": "Bright Wish",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Bright%20Wish.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Bright Wish\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "sneaky-snitch",
+      "title": "Sneaky Snitch",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Sneaky%20Snitch.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Sneaky Snitch\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "merry-go",
+      "title": "Merry Go",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Merry%20Go.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Merry Go\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "happy-boy-theme",
+      "title": "Happy Boy Theme",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Happy%20Boy%20Theme.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Happy Boy Theme\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "kool-kats",
+      "title": "Kool Kats",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Kool%20Kats.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Kool Kats\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "wholesome",
+      "title": "Wholesome",
+      "artist": "Kevin MacLeod",
+      "mood": "Happy",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Wholesome.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Wholesome\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "bossa-antigua",
+      "title": "Bossa Antigua",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Bossa%20Antigua.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Bossa Antigua\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "airport-lounge",
+      "title": "Airport Lounge",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Airport%20Lounge.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Airport Lounge\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "cool-vibes",
+      "title": "Cool Vibes",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Cool%20Vibes.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Cool Vibes\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "lobby-time",
+      "title": "Lobby Time",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Lobby%20Time.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Lobby Time\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "wallpaper",
+      "title": "Wallpaper",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Wallpaper.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Wallpaper\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "chill-wave",
+      "title": "Chill Wave",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Chill%20Wave.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Chill Wave\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "dreamy-flashback",
+      "title": "Dreamy Flashback",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Dreamy%20Flashback.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Dreamy Flashback\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "fretless",
+      "title": "Fretless",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Fretless.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Fretless\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "local-forecast-elevator",
+      "title": "Local Forecast - Elevator",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Local%20Forecast%20-%20Elevator.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Local Forecast - Elevator\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "overcast",
+      "title": "Overcast",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Overcast.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Overcast\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "breaktime",
+      "title": "Breaktime",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Breaktime.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Breaktime\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "bass-walker",
+      "title": "Bass Walker",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Bass%20Walker.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Bass Walker\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "smooth-lovin",
+      "title": "Smooth Lovin",
+      "artist": "Kevin MacLeod",
+      "mood": "Chill",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Smooth%20Lovin.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Smooth Lovin\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "pixelland",
+      "title": "Pixelland",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Pixelland.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Pixelland\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "hyperfun",
+      "title": "Hyperfun",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Hyperfun.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Hyperfun\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "funkorama",
+      "title": "Funkorama",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Funkorama.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Funkorama\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "galactic-rap",
+      "title": "Galactic Rap",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Galactic%20Rap.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Galactic Rap\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "volatile-reaction",
+      "title": "Volatile Reaction",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Volatile%20Reaction.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Volatile Reaction\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "cipher",
+      "title": "Cipher",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Cipher2.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Cipher\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "pamgaea",
+      "title": "Pamgaea",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Pamgaea.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Pamgaea\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "itty-bitty-8-bit",
+      "title": "Itty Bitty 8 Bit",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Itty%20Bitty%208%20Bit.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Itty Bitty 8 Bit\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "electro-cabello",
+      "title": "Electro Cabello",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Electro%20Cabello.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Electro Cabello\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "rollin-at-5",
+      "title": "Rollin at 5",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Rollin%20at%205.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Rollin at 5\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "rollin-at-5-electronic",
+      "title": "Rollin at 5 - electronic",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Rollin%20at%205%20-%20electronic.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Rollin at 5 - electronic\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "cut-and-run",
+      "title": "Cut and Run",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Cut%20and%20Run.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Cut and Run\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "getting-it-done",
+      "title": "Getting it Done",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Getting%20it%20Done.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Getting it Done\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "raving-energy",
+      "title": "Raving Energy",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Raving%20Energy.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Raving Energy\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "ouroboros",
+      "title": "Ouroboros",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Ouroboros.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Ouroboros\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "fearless-first",
+      "title": "Fearless First",
+      "artist": "Kevin MacLeod",
+      "mood": "Dance",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Fearless%20First.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Fearless First\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "heartwarming",
+      "title": "Heartwarming",
+      "artist": "Kevin MacLeod",
+      "mood": "Romantic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Heartwarming.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Heartwarming\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "inspired",
+      "title": "Inspired",
+      "artist": "Kevin MacLeod",
+      "mood": "Romantic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Inspired.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Inspired\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "floating-cities",
+      "title": "Floating Cities",
+      "artist": "Kevin MacLeod",
+      "mood": "Romantic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Floating%20Cities.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Floating Cities\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "touching-moments-two-higher",
+      "title": "Touching Moments Two - Higher",
+      "artist": "Kevin MacLeod",
+      "mood": "Romantic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Touching%20Moments%20Two%20-%20Higher.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Touching Moments Two - Higher\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "dream-culture",
+      "title": "Dream Culture",
+      "artist": "Kevin MacLeod",
+      "mood": "Romantic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Dream%20Culture.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Dream Culture\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "crusade",
+      "title": "Crusade",
+      "artist": "Kevin MacLeod",
+      "mood": "Epic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Crusade.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Crusade\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "five-armies",
+      "title": "Five Armies",
+      "artist": "Kevin MacLeod",
+      "mood": "Epic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Five%20Armies.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Five Armies\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "impact-moderato",
+      "title": "Impact Moderato",
+      "artist": "Kevin MacLeod",
+      "mood": "Epic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Impact%20Moderato.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Impact Moderato\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "heroic-age",
+      "title": "Heroic Age",
+      "artist": "Kevin MacLeod",
+      "mood": "Epic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Heroic%20Age.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Heroic Age\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "exciting-trailer",
+      "title": "Exciting Trailer",
+      "artist": "Kevin MacLeod",
+      "mood": "Epic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Exciting%20Trailer.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Exciting Trailer\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "achilles",
+      "title": "Achilles",
+      "artist": "Kevin MacLeod",
+      "mood": "Epic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Achilles.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Achilles\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "movement-proposition",
+      "title": "Movement Proposition",
+      "artist": "Kevin MacLeod",
+      "mood": "Epic",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Movement%20Proposition.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Movement Proposition\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "investigations",
+      "title": "Investigations",
+      "artist": "Kevin MacLeod",
+      "mood": "Funny",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Investigations.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Investigations\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "quirky-dog",
+      "title": "Quirky Dog",
+      "artist": "Kevin MacLeod",
+      "mood": "Funny",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Quirky%20Dog.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Quirky Dog\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "run-amok",
+      "title": "Run Amok",
+      "artist": "Kevin MacLeod",
+      "mood": "Funny",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Run%20Amok.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Run Amok\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "naraina",
+      "title": "Naraina",
+      "artist": "Kevin MacLeod",
+      "mood": "Indian",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Naraina.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Naraina\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "vadodora",
+      "title": "Vadodora",
+      "artist": "Kevin MacLeod",
+      "mood": "Indian",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Vadodora.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Vadodora\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "vadodora-chill-mix",
+      "title": "Vadodora Chill Mix",
+      "artist": "Kevin MacLeod",
+      "mood": "Indian",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Vadodora%20Chill%20Mix.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Vadodora Chill Mix\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "jalandhar",
+      "title": "Jalandhar",
+      "artist": "Kevin MacLeod",
+      "mood": "Indian",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Jalandhar.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Jalandhar\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "dhaka",
+      "title": "Dhaka",
+      "artist": "Kevin MacLeod",
+      "mood": "Indian",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Dhaka.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Dhaka\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    },
+    {
+      "slug": "lotus",
+      "title": "Lotus",
+      "artist": "Kevin MacLeod",
+      "mood": "Indian",
+      "sourceUrl": "https://incompetech.com/music/royalty-free/mp3-royaltyfree/Lotus.mp3",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "credit": "\"Lotus\" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/"
+    }
+  ]
+}

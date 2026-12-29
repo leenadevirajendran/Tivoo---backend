@@ -116,6 +116,21 @@ Check: `curl -s https://tivoo.in/.well-known/assetlinks.json` and open
 only it has these names. When the app gets a release signing key, put its SHA-256 in
 `ANDROID_SHA256_FINGERPRINTS` (and the new package name in `ANDROID_PACKAGE_NAME`) in `.env`.
 
+## Free music for the video editor (after a deploy that changes the song list)
+
+The songs are Kevin MacLeod tracks (incompetech.com, CC BY 4.0) listed in
+`app/data/music_catalog.json`. The restart creates the `music_tracks` and `video_music` tables.
+Then this downloads each song, makes a small `.m4a` copy under `music/` in media storage and
+fills the table (about 420 MB to download, a few minutes; safe to run again, it skips songs it
+already has):
+
+```bash
+cd /opt/tivoo-backend && .venv/bin/python scripts/import_music.py
+curl -s -H "Authorization: Bearer <a login token>" https://api.tivoo.in/api/music | head -c 300
+```
+
+Mixing the song into a reel needs ffmpeg (already installed; `/api/health` shows it).
+
 ## Hostinger Firewall Check
 In Hostinger hPanel -> **Security -> Firewall**, ensure inbound TCP ports **22** (SSH), **80** (HTTP), and **443** (HTTPS) are allowed.
 For live video also allow **TCP 7881** and **UDP 50000-60000**. Do not open 7880 (nginx proxies it).

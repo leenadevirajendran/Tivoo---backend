@@ -60,12 +60,19 @@ def upload_video(
     allow_share: bool = Form(default=True),
     location: str | None = Form(default=None, max_length=120),
     music_title: str | None = Form(default=None, max_length=160),
+    music_id: str | None = Form(default=None, max_length=36),
+    music_volume: float | None = Form(default=None, ge=0, le=1),
+    original_volume: float | None = Form(default=None, ge=0, le=1),
     snap_lens_name: str | None = Form(default=None, max_length=120),
     tagged_usernames: str | None = Form(default=None, max_length=1000),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> VideoPostResponse:
-    """Upload a recorded reel to configured storage and enqueue FFmpeg H.264/HLS transcoding."""
+    """Upload a recorded reel to configured storage and enqueue FFmpeg H.264/HLS transcoding.
+
+    With `music_id` (a song from GET /api/music) the server mixes that song into the video,
+    at `music_volume` over the video's own sound at `original_volume` (both 0..1).
+    """
     return feed_service.upload_video(
         db=db,
         author=current_user,
@@ -79,6 +86,9 @@ def upload_video(
         allow_share=allow_share,
         location=location,
         music_title=music_title,
+        music_id=music_id,
+        music_volume=music_volume,
+        original_volume=original_volume,
         snap_lens_name=snap_lens_name,
         tagged_usernames=tagged_usernames,
     )

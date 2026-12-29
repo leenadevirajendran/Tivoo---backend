@@ -15,6 +15,7 @@ from app.core.config import get_settings
 from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
 from app.core.security import utc_now
 from app.models.user import Follow, User
+from app.models.music import VideoMusic
 from app.models.video import CommentLike, Video, VideoComment, VideoLike
 from app.modules.notifications_fcm.service import notification_service
 from app.schemas.video import (
@@ -26,6 +27,7 @@ from app.schemas.video import (
     VideoPostResponse,
 )
 from app.services.settings_service import settings_service
+from app.services.music_service import clamp_volume, display_title, music_service
 from app.services.storage_service import storage_service
 from app.services.transcoder_service import transcoder_service
 from app.utils.helpers import extract_hashtags, extract_mentions, safe_extension
@@ -280,8 +282,18 @@ class FeedService:
         music_title: str | None,
         snap_lens_name: str | None,
         tagged_usernames: str | None = None,
+        music_id: str | None = None,
+        music_volume: float | None = None,
+        original_volume: float | None = None,
     ) -> VideoPostResponse:
         settings = get_settings()
+        track = None
+        if music_id and music_id.strip():
+            track = music_service.get_active(db, music_id.strip())
+            if track is None:
+                raise BadRequestError("That song is no longer available. Please pick another one.")
+            # The reel shows the real song name, whatever the app sent.
+            music_title = display_title(track)
         ext = safe_extension(video_file.filename, fallback=".mp4")
         if ext not in _ALLOWED_VIDEO_EXTS:
             raise BadRequestError(
@@ -364,6 +376,16 @@ class FeedService:
                 transcoding_status=status_value,
             )
             db.add(video)
+            if track is not None:
+                db.add(
+                    VideoMusic(
+                        video_id=video_id,
+                        track_id=track.id,
+                        music_volume=clamp_volume(music_volume, 0.8),
+                        original_volume=clamp_volume(original_volume, 1.0),
+                    )
+                )
+                track.uses_count = (track.uses_count or 0) + 1
             db.commit()
             db.refresh(video)
 

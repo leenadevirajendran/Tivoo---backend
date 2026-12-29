@@ -35,6 +35,7 @@ def get_db() -> Generator[Session, None, None]:
 
 def init_db() -> None:
     """Import all ORM models and create missing MySQL tables in `tivoo`."""
+    import app.models.music  # noqa: F401
     import app.models.user  # noqa: F401
     import app.models.video  # noqa: F401
     import app.modules.chat_realtime.models  # noqa: F401
