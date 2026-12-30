@@ -1,5 +1,6 @@
 from __future__ import annotations
 from collections.abc import Generator
+import logging
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -7,6 +8,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from app.core.config import get_settings
 
 settings = get_settings()
+_logger = logging.getLogger(__name__)
 
 engine = create_engine(
     settings.database_url,
@@ -33,8 +35,8 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
-def init_db() -> None:
-    """Import all ORM models and create missing MySQL tables in `tivoo`."""
+def import_all_models() -> None:
+    """Load every ORM model so `Base.metadata` knows all tables (app start-up, Alembic, tests)."""
     import app.models.music  # noqa: F401
     import app.models.user  # noqa: F401
     import app.models.video  # noqa: F401
@@ -46,7 +48,22 @@ def init_db() -> None:
     import app.modules.pk_battle.models  # noqa: F401
     import app.modules.wallet_gifts.models  # noqa: F401
 
-    Base.metadata.create_all(bind=engine)
+
+def init_db() -> None:
+    """Load the models and warn if the database is behind the newest Alembic migration.
+
+    Tables are created and changed only by migrations: `alembic upgrade head` runs in the
+    deploy command, before the restart (see docs/VPS_DEPLOY.md).
+    """
+    import_all_models()
+    try:
+        from app.db.migrations_check import pending_migrations
+
+        pending = pending_migrations(engine)
+        if pending:
+            _logger.warning("Database is behind: run `alembic upgrade head` (%s).", ", ".join(pending))
+    except Exception:
+        _logger.exception("Could not check database migrations.")
 
 
 def check_db_health() -> bool:

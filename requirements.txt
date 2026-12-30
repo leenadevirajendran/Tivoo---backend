@@ -12,6 +12,7 @@ email-validator>=2.2.0
 
 # Database (MySQL / phpMyAdmin)
 SQLAlchemy>=2.0.36
+alembic>=1.13.0
 PyMySQL>=1.1.1
 mysql-connector-python>=8.2.0
 cryptography>=44.0.0

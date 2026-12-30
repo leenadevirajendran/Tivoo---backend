@@ -26,8 +26,21 @@ The VPS (`http://72.62.66.99`) is the **only** backend. It runs the API, MySQL (
 
 ### Updating the VPS after future Git commits
 ```bash
-cd /opt/tivoo-backend && git pull origin main && .venv/bin/pip install -r requirements.txt && systemctl restart tivoo-api
+cd /opt/tivoo-backend && git pull origin main && .venv/bin/pip install -r requirements.txt && .venv/bin/alembic upgrade head && systemctl restart tivoo-api && sleep 5 && curl -s https://api.tivoo.in/api/health
 ```
+`alembic upgrade head` applies new database migrations (files in `migrations/versions`). If it
+fails, the `&&` stops before the restart, so the running server keeps serving.
+
+### Database changes (Alembic)
+- Every new table or column is a migration: change the model, then from `/backend` run
+  `.venv/bin/alembic -x url=sqlite:////tmp/x.db upgrade head` and
+  `.venv/bin/alembic -x url=sqlite:////tmp/x.db revision --autogenerate -m "what changed"`,
+  read the new file, and fix anything MySQL needs.
+- `tests/test_migrations_unit.py` fails when a model changes without a migration.
+- The first migration (`0001` baseline) describes the tables that existed before Alembic; on
+  the live database it only records the version, it changes nothing.
+- Check where the database is: `.venv/bin/alembic current`.
+- Never edit `schema.sql` by hand.
 
 ---
 
