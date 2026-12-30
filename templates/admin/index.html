@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Tivoo Admin</title>
+  <link rel="stylesheet" href="/static/admin/admin.css?v=4">
+</head>
+<body>
+  <!-- Sign in: a normal Tivoo account; the server decides whether it is an admin. -->
+  <section id="login" class="login" hidden>
+    <form id="login-form" class="card login-card" autocomplete="on">
+      <div class="brand">Tivoo <span>Admin</span></div>
+      <label>Email or username<input id="login-id" name="username" required autocomplete="username"></label>
+      <label>Password<input id="login-pw" name="password" type="password" required autocomplete="current-password"></label>
+      <button type="submit" class="btn primary" id="login-btn">Sign in</button>
+      <p class="error" id="login-error" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="app" class="shell" hidden>
+    <nav class="side">
+      <div class="brand">Tivoo <span>Admin</span></div>
+      <div id="nav"></div>
+      <div class="me">
+        <div id="me-name"></div>
+        <button class="btn ghost small" id="logout">Sign out</button>
+      </div>
+    </nav>
+    <main>
+      <header class="top"><h1 id="page-title"></h1><div id="page-actions"></div></header>
+      <div id="page"></div>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="/static/admin/core.js?v=4"></script>
+  <script src="/static/admin/sections.js?v=4"></script>
+</body>
+</html>

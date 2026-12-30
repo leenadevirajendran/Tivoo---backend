@@ -202,3 +202,18 @@ The copies live on the same VPS, so they do not survive losing the whole server.
 ## Hostinger Firewall Check
 In Hostinger hPanel -> **Security -> Firewall**, ensure inbound TCP ports **22** (SSH), **80** (HTTP), and **443** (HTTPS) are allowed.
 For live video also allow **TCP 7881** and **UDP 50000-60000**. Do not open 7880 (nginx proxies it).
+
+---
+
+## Admin panel (`https://api.tivoo.in/admin`)
+- Sign in with a normal Tivoo account. Only admins get in: an account whose `roles` list contains
+  `Admin`, or whose email is in `ADMIN_EMAILS` in `.env`. Every `/api/admin` call checks this on
+  the server, so the page itself holds no secrets.
+- Give an account the Admin role (replace the id):
+  ```bash
+  mysql tivoo -e "UPDATE users SET roles = JSON_ARRAY_APPEND(roles, '$', 'Admin') WHERE id = 'USER_ID' AND NOT JSON_CONTAINS(roles, '\"Admin\"');"
+  ```
+  Remove it again with `JSON_REMOVE`, or set `roles` back to `JSON_ARRAY('Creator')`.
+- Sections: Dashboard, Reports (dismiss, remove content, end live, ban user), Home banners,
+  Activity log. Every admin change is written to the `admin_actions` table (Activity log).
+- Banned accounts have `users.is_active = 0`; every request with their token is refused.

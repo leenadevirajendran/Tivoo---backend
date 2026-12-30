@@ -53,6 +53,6 @@ def test_baseline_keeps_an_existing_database(tmp_path):
     _upgrade(url)
     assert pending_migrations(engine) == []
     names = inspect(engine).get_table_names()
-    assert "gift_catalog" in names
+    assert "gift_catalog" in names and "admin_actions" in names  # later migrations ran
     with engine.connect() as conn:
         assert conn.exec_driver_sql("SELECT name FROM gift_catalog").scalar() == "Rose"
