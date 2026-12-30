@@ -34,7 +34,12 @@ if ! grep -qE '^redis:' "$LK_CONF"; then
 fi
 
 echo "4/6 Writing $EGRESS_CONF and the private recordings folder..."
+docker pull -q livekit/egress:latest >/dev/null
+# Egress runs as its own (non-root) user: it must be able to read its config and write recordings.
+EG_UID=$(docker run --rm --entrypoint id livekit/egress:latest -u)
+EG_GID=$(docker run --rm --entrypoint id livekit/egress:latest -g)
 mkdir -p "$REC_DIR"
+chown "$EG_UID:$EG_GID" "$REC_DIR"
 chmod 700 "$REC_DIR"
 (
   umask 077
@@ -48,8 +53,10 @@ log_level: info
 EOF
 )
 unset LK_KEY LK_SECRET
+chown "$EG_UID:$EG_GID" "$EGRESS_CONF"
+chmod 600 "$EGRESS_CONF"
 
-echo "5/6 Starting LiveKit Egress (first download is about 1 GB)..."
+echo "5/6 Starting LiveKit Egress..."
 docker rm -f livekit-egress >/dev/null 2>&1 || true
 docker run -d --name livekit-egress --restart unless-stopped --network host --cap-add SYS_ADMIN \
   -e EGRESS_CONFIG_FILE=/etc/egress.yaml \
@@ -66,14 +73,16 @@ set_env LIVE_RECORDING_ENABLED true
 set_env RECORDINGS_DIR "$REC_DIR"
 systemctl restart tivoo-api
 
-sleep 10
+sleep 15
 echo
 echo "Redis:   $(systemctl is-active redis-server)"
 echo "LiveKit: $(systemctl is-active livekit)"
 echo "API:     $(systemctl is-active tivoo-api)"
-echo "Egress:  $(docker ps --filter name=livekit-egress --format '{{.Status}}')"
-if docker logs --tail 50 livekit-egress 2>&1 | grep -qiE 'level.?(error|fatal)'; then
-  echo "Egress reported an error: run  docker logs --tail 30 livekit-egress"
-else
-  echo "Egress log: no errors"
+EG_STATUS=$(docker ps --filter name=livekit-egress --format '{{.Status}}')
+echo "Egress:  $EG_STATUS"
+if [[ "$EG_STATUS" != Up* ]] || [[ "$EG_STATUS" == *Restarting* ]]; then
+  echo "Egress is not running. Last lines of its log (lines with keys hidden):"
+  docker logs --tail 15 livekit-egress 2>&1 | grep -viE 'secret|api_key' || true
+  exit 1
 fi
+echo "Egress is running."

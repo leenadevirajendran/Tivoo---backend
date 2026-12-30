@@ -95,7 +95,9 @@ class LiveRecordingService:
         rec = db.scalar(select(LiveRecording).where(LiveRecording.room_id == room.id))
         if rec is None or rec.status != "waiting":
             return
-        rec.file_key = f"{room.host_id}/{rec.id}.mp4"
+        # Straight in RECORDINGS_DIR: Egress runs as its own (non-root) user and owns that
+        # folder, so it can't write into subfolders the API would create as root.
+        rec.file_key = f"{rec.id}.mp4"
         target = _path(rec.file_key)
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
