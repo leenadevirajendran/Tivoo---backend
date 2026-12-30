@@ -30,6 +30,17 @@ class SettingsService:
         db.commit()
         return UserPreferences.model_validate(row.preferences)
 
+    def downloads_allowed_for(self, db: Session, user_ids: set[str]) -> set[str]:
+        """The users in `user_ids` who let other people download their reels."""
+        if not user_ids:
+            return set()
+        rows = db.scalars(select(UserSettings).where(UserSettings.user_id.in_(user_ids))).all()
+        return {
+            row.user_id
+            for row in rows
+            if UserPreferences.model_validate(row.preferences or {}).allowReelDownloads
+        }
+
     def blocked_ids(self, db: Session, user_id: str | None) -> set[str]:
         """Everyone `user_id` has blocked, plus everyone who has blocked them."""
         if not user_id:

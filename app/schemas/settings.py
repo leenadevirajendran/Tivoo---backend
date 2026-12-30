@@ -9,6 +9,8 @@ class UserPreferences(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     showActivityStatus: bool = True
+    # Off until the creator turns it on: other people can't save their reels.
+    allowReelDownloads: bool = False
 
     notifyMuteAll: bool = False
     notifyLikes: bool = True
@@ -32,6 +34,7 @@ class UpdatePreferencesRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     showActivityStatus: bool | None = None
+    allowReelDownloads: bool | None = None
 
     notifyMuteAll: bool | None = None
     notifyLikes: bool | None = None

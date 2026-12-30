@@ -151,6 +151,31 @@ def test_activity_status_is_hidden_from_others_only(client, db):
     assert profile_service.serialize_profile(db, alice, viewer_id=alice.id).isOnline is True
 
 
+def test_reel_downloads_are_off_until_the_creator_allows_them(client, db):
+    alice, bob = _user(db, "alice"), _user(db, "bob")
+    _video(db, alice, "v1")
+    locked = _video(db, alice, "v2")
+    locked.allow_downloads = False  # turned off for this one reel
+    db.commit()
+
+    def flags(viewer) -> dict[str, bool]:
+        res = client.get(f"/api/videos?feed_type=for_you&author_id={alice.id}", headers=_auth(viewer))
+        assert res.status_code == 200, res.text
+        return {v["id"]: v["allowDownloads"] for v in res.json()["videos"]}
+
+    def one(viewer, vid: str) -> bool:
+        return client.get(f"/api/videos/{vid}", headers=_auth(viewer)).json()["allowDownloads"]
+
+    assert client.get("/api/settings/me", headers=_auth(alice)).json()["allowReelDownloads"] is False
+    assert flags(bob) == {"v1": False, "v2": False}
+    assert one(bob, "v1") is False
+    assert flags(alice) == {"v1": True, "v2": False}  # the owner can always save their own
+
+    _set(client, alice, allowReelDownloads=True)
+    assert flags(bob) == {"v1": True, "v2": False}
+    assert one(bob, "v1") is True
+
+
 @pytest.mark.parametrize(
     "prefs,pushed", [({}, True), ({"notifyLikes": False}, False), ({"notifyMuteAll": True}, False)]
 )

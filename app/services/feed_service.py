@@ -86,8 +86,14 @@ class FeedService:
         score: float = 0.0,
         like_counts: dict[str, int] | None = None,
         comment_counts: dict[str, int] | None = None,
+        viewer_id: str | None = None,
+        downloads_on: set[str] | None = None,
     ) -> VideoPostResponse:
+        """`downloads_on` holds the authors who allow reel downloads; owners can always save."""
         author = video.author
+        can_download = video.allow_downloads and (
+            video.author_id == viewer_id or video.author_id in (downloads_on or set())
+        )
         likes_val = like_counts.get(video.id, video.likes_count) if like_counts is not None else video.likes_count
         comments_val = (
             comment_counts.get(video.id, video.comments_count)
@@ -109,7 +115,7 @@ class FeedService:
             hashtags=list(video.hashtags or []),
             audience=video.audience,
             allowComments=video.allow_comments,
-            allowDownloads=video.allow_downloads,
+            allowDownloads=can_download,
             allowShare=video.allow_share,
             location=video.location,
             musicTitle=video.music_title,
@@ -415,7 +421,9 @@ class FeedService:
                 own_volume = clamp_volume(original_volume, 1.0) if track is None else 1.0
                 transcoder_service.enqueue_transcode(video.id, transcode_source, own_volume)
 
-            return self._serialize_video(video, liked_video_ids=set(), followed_author_ids=set())
+            return self._serialize_video(
+                video, liked_video_ids=set(), followed_author_ids=set(), viewer_id=video.author_id
+            )
         finally:
             shutil.rmtree(stage_dir, ignore_errors=True)
 
@@ -437,6 +445,8 @@ class FeedService:
             score=score,
             like_counts=like_counts,
             comment_counts=comment_counts,
+            viewer_id=viewer.id if viewer else None,
+            downloads_on=settings_service.downloads_allowed_for(db, {video.author_id}),
         )
 
     def get_feed(
@@ -573,6 +583,9 @@ class FeedService:
         page_ids = [vid.id for _, vid in page_slice]
         liked_ids, _ = self._load_viewer_context(db, viewer, page_ids)
         like_counts, comment_counts = self._load_engagement_counts(db, page_ids)
+        downloads_on = settings_service.downloads_allowed_for(
+            db, {vid.author_id for _, vid in page_slice}
+        )
 
         serialized = [
             self._serialize_video(
@@ -582,6 +595,8 @@ class FeedService:
                 score=score,
                 like_counts=like_counts,
                 comment_counts=comment_counts,
+                viewer_id=viewer.id if viewer else None,
+                downloads_on=downloads_on,
             )
             for score, vid in page_slice
         ]
