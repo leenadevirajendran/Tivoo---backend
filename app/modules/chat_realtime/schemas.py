@@ -18,6 +18,7 @@ class LiveChatMessageResponse(BaseModel):
     senderName: str
     senderUsername: str
     senderAvatar: str = ""
+    senderVerified: bool = False
     messageType: str
     content: str
     colorHex: str

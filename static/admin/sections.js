@@ -293,7 +293,125 @@
       await show();
     },
   });
-  section({ id: 'users', title: 'Users', soon: true });
+  // ------------------------------------------------------------------ Users
+  const STATE = { active: ['Active', 'green'], deactivated: ['Turned off by owner', ''], banned: ['Banned', 'red'],
+    deleted: ['Deleted', ''] };
+
+  section({
+    id: 'users',
+    title: 'Users',
+    async render(page, actions) {
+      let q = '';
+      let status = 'all';
+      let pageNo = 1;
+      const list = h('div', { class: 'card' });
+      const pager = h('div', { class: 'pager' });
+      const tabs = h('div', { class: 'tabs' });
+      const search = h('input', { placeholder: 'Search @username, name, email or user id', maxlength: 100 });
+      search.style.maxWidth = '360px';
+      let timer = null;
+      search.addEventListener('input', () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => { q = search.value.trim(); pageNo = 1; load(); }, 300);
+      });
+      const TABS = { all: 'All', verified: 'Verified', inactive: 'Banned or off' };
+      const drawTabs = () => tabs.replaceChildren(...Object.entries(TABS).map(([k, v]) =>
+        h('button', { class: 'tab' + (k === status ? ' active' : ''),
+          onclick: () => { status = k; pageNo = 1; drawTabs(); load(); } }, v)));
+
+      const avatar = (u, size) => {
+        const el = safeUrl(u.avatarUrl) ? h('img', { class: 'avatar', alt: '', src: safeUrl(u.avatarUrl) })
+          : h('span', { class: 'avatar' }, (u.username || '?')[0].toUpperCase());
+        el.style.width = el.style.height = size + 'px';
+        return el;
+      };
+      const nameLine = (u) => h('span', {}, h('strong', {}, u.name || u.username), ' ',
+        u.isVerified ? h('span', { class: 'tick', title: 'Verified' }, '✔') : null, ' ',
+        h('span', { class: 'muted' }, '@' + u.username),
+        u.isAdmin ? h('span', { class: 'pill gold', style: 'margin-left:6px' }, 'Admin') : null);
+      const statePill = (u) => { const [l, c] = STATE[u.state] || [u.state, '']; return h('span', { class: 'pill ' + c }, l); };
+
+      async function load() {
+        const d = await api('GET', '/api/admin/users?status=' + status + '&page=' + pageNo + '&page_size=30' +
+          (q ? '&q=' + encodeURIComponent(q) : ''));
+        if (!d.users.length) {
+          list.replaceChildren(h('div', { class: 'empty' }, q ? 'No one matches “' + q + '”.' : 'No users here.'));
+        } else {
+          list.replaceChildren(h('table', {},
+            h('thead', {}, h('tr', {}, h('th', {}, 'User'), h('th', {}, 'Level'), h('th', {}, 'Followers'),
+              h('th', {}, 'Status'), h('th', {}, 'Joined'))),
+            h('tbody', {}, d.users.map((u) => h('tr', { class: 'click', onclick: () => detail(u.id) },
+              h('td', {}, h('div', { class: 'row', style: 'align-items:center' }, avatar(u, 32), nameLine(u))),
+              h('td', {}, u.gifterLevel ? 'Lv ' + u.gifterLevel : h('span', { class: 'muted' }, '–')),
+              h('td', {}, u.followersCount.toLocaleString()),
+              h('td', {}, statePill(u)),
+              h('td', { class: 'muted' }, fmtDate(u.createdAt)))))));
+        }
+        pager.replaceChildren(h('span', { class: 'muted', style: 'margin-right:auto' }, d.total.toLocaleString() + ' users'),
+          h('button', { class: 'btn small', disabled: pageNo === 1, onclick: () => { pageNo--; load(); } }, 'Previous'),
+          h('button', { class: 'btn small', disabled: !d.hasMore, onclick: () => { pageNo++; load(); } }, 'Next'));
+      }
+
+      async function change(u, path, body, question, done) {
+        if (!confirm(question)) return;
+        const note = prompt('Note for the log (optional):', '') || '';
+        try {
+          const fresh = await api('POST', '/api/admin/users/' + u.id + '/' + path, Object.assign(body, { note }));
+          Admin.toast(done);
+          drawDetail(fresh);
+        } catch (e) { Admin.toast(e.message, true); }
+      }
+
+      function drawDetail(u) {
+        const fact = (label, value) => h('div', {}, h('div', { class: 'muted' }, label), h('div', {}, value));
+        const buttons = [];
+        if (u.state !== 'deleted') {
+          buttons.push(u.isVerified
+            ? h('button', { class: 'btn', onclick: () => change(u, 'verify', { verified: false },
+              'Remove the verified tick from @' + u.username + '?', 'Tick removed.') }, 'Remove tick')
+            : h('button', { class: 'btn primary', onclick: () => change(u, 'verify', { verified: true },
+              'Give @' + u.username + ' the verified tick?', 'Verified.') }, 'Verify'));
+          if (u.state === 'banned') {
+            buttons.push(h('button', { class: 'btn', onclick: () => change(u, 'ban', { banned: false },
+              'Lift the ban on @' + u.username + '? They can log in again.', 'Ban lifted.') }, 'Unban'));
+          } else if (!u.isAdmin) {
+            buttons.push(h('button', { class: 'btn danger', onclick: () => change(u, 'ban', { banned: true },
+              'Ban @' + u.username + '? They are signed out everywhere, their lives end and they cannot log in.',
+              'User banned.') }, 'Ban'));
+          }
+        }
+        page.replaceChildren(h('div', { class: 'card list' },
+          h('div', { class: 'row', style: 'align-items:center' }, avatar(u, 64),
+            h('div', { class: 'grow' }, nameLine(u), h('div', {}, statePill(u))),
+            h('div', { class: 'toolbar', style: 'margin:0' }, buttons)),
+          u.bio ? h('div', { class: 'quote' }, u.bio) : null,
+          h('div', { class: 'facts' },
+            fact('Email', u.email || '–'),
+            fact('User id', u.id),
+            fact('Joined', fmtDate(u.createdAt)),
+            fact('Last login', u.lastLoginAt ? fmtDate(u.lastLoginAt) : '–'),
+            fact('Followers / following', u.followersCount.toLocaleString() + ' / ' + u.followingCount.toLocaleString()),
+            fact('Reels', u.reelsCount.toLocaleString()),
+            fact('Gifter level', u.gifterLevel ? 'Lv ' + u.gifterLevel : 'None yet'),
+            fact('Coins spent on gifts', u.totalCoinsSpent.toLocaleString()),
+            fact('Coins / diamonds now', u.coins.toLocaleString() + ' / ' + u.diamonds.toLocaleString()),
+            fact('Open reports about them', u.openReports ? h('span', { class: 'pill red' }, String(u.openReports)) : '0'))));
+      }
+
+      async function detail(id) {
+        actions.replaceChildren(h('button', { class: 'btn', onclick: show }, 'Back to list'));
+        try { drawDetail(await api('GET', '/api/admin/users/' + id)); } catch (e) { Admin.toast(e.message, true); }
+      }
+
+      function show() {
+        actions.replaceChildren();
+        drawTabs();
+        page.replaceChildren(h('div', { class: 'toolbar' }, search, tabs), list, pager);
+        return load();
+      }
+      await show();
+    },
+  });
   section({ id: 'gifts', title: 'Gifts & coins', soon: true });
   section({ id: 'payouts', title: 'Payouts', soon: true });
 

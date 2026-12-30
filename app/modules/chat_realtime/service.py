@@ -66,6 +66,7 @@ class ChatRealtimeService:
             senderName=sender.name if sender else "Viewer",
             senderUsername=sender.username if sender else "viewer",
             senderAvatar=sender.avatar_url if sender else "",
+            senderVerified=bool(sender.is_verified) if sender else False,
             messageType=row.message_type,
             content=row.content,
             colorHex=row.color_hex,

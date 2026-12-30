@@ -13,8 +13,17 @@ from app.core.config import BACKEND_ROOT
 from app.core.security import require_admin_user
 from app.db.session import get_db
 from app.models.user import User
-from app.modules.admin.schemas import AdminActionListResponse, AdminDashboardResponse, AdminMeResponse
+from app.modules.admin.schemas import (
+    AdminActionListResponse,
+    AdminBanRequest,
+    AdminDashboardResponse,
+    AdminMeResponse,
+    AdminUserDetailResponse,
+    AdminUserListResponse,
+    AdminVerifyRequest,
+)
 from app.modules.admin.service import admin_service
+from app.modules.admin.users import admin_user_service
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 page_router = APIRouter(tags=["Admin"], include_in_schema=False)
@@ -60,3 +69,45 @@ def admin_actions(
 ) -> AdminActionListResponse:
     """The log of admin changes, newest first."""
     return admin_service.list_actions(db, page, page_size)
+
+
+@router.get("/users", response_model=AdminUserListResponse)
+def admin_users(
+    q: str = Query(default="", max_length=100),
+    status: str = Query(default="all", pattern="^(all|verified|inactive)$"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=100),
+    _: User = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+) -> AdminUserListResponse:
+    """Search by username, name, email or exact id; newest accounts first."""
+    return admin_user_service.list(db, q, status, page, page_size)
+
+
+@router.get("/users/{user_id}", response_model=AdminUserDetailResponse)
+def admin_user_detail(
+    user_id: str, _: User = Depends(require_admin_user), db: Session = Depends(get_db)
+) -> AdminUserDetailResponse:
+    return admin_user_service.detail(db, user_id)
+
+
+@router.post("/users/{user_id}/verify", response_model=AdminUserDetailResponse)
+def admin_user_verify(
+    user_id: str,
+    payload: AdminVerifyRequest,
+    admin: User = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+) -> AdminUserDetailResponse:
+    """Give or take away the verified tick."""
+    return admin_user_service.set_verified(db, admin, user_id, payload.verified, payload.note.strip())
+
+
+@router.post("/users/{user_id}/ban", response_model=AdminUserDetailResponse)
+def admin_user_ban(
+    user_id: str,
+    payload: AdminBanRequest,
+    admin: User = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+) -> AdminUserDetailResponse:
+    """Ban (signs out everywhere, ends lives, refuses logins) or lift a ban."""
+    return admin_user_service.set_banned(db, admin, user_id, payload.banned, payload.note.strip())

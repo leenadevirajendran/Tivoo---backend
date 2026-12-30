@@ -15,6 +15,7 @@ from app.core.security import is_admin_user, utc_now
 from app.models.user import User
 from app.models.video import Video, VideoComment
 from app.modules.admin.service import admin_service
+from app.modules.admin.users import ban_account
 from app.modules.chat_realtime.models import DmMessage, LiveChatMessage
 from app.modules.live_gateway.models import LiveRoom
 from app.modules.reports.models import Report
@@ -231,7 +232,7 @@ class ReportService:
                 raise BadRequestError("This report is not about a person.")
             if target_user.id == admin.id or is_admin_user(target_user):
                 raise BadRequestError("Admins can't be banned here.")
-            self._ban(db, target_user)
+            ban_account(db, target_user)
 
         # Close every open report about the same item with the same decision.
         if kind == "problem":
@@ -294,22 +295,6 @@ class ReportService:
         if room and room.status != "ended":
             live_gateway_service.end_room(db, db.get(User, room.host_id), room_id)
         return "end_live"
-
-    def _ban(self, db: Session, user: User) -> None:
-        """Blocks the account (every request with its token is refused) and ends its lives."""
-        from app.modules.live_gateway.service import live_gateway_service
-
-        from app.services.settings_service import settings_service
-
-        user.is_active = False
-        # Logging in brings back accounts their owner deactivated; a ban must not count as that.
-        settings_service.get_or_create_row(db, user.id).deactivated_at = None
-        db.flush()
-        live_ids = db.scalars(
-            select(LiveRoom.id).where(LiveRoom.host_id == user.id, LiveRoom.status == "live")
-        ).all()
-        for room_id in live_ids:
-            live_gateway_service.end_room(db, user, room_id)
 
 
 report_service = ReportService()

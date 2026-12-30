@@ -19,6 +19,8 @@
       if (k === 'class') el.className = v;
       else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
       else if (k === 'value') el.value = v;
+      // Set through the style object: the page's CSP blocks style="..." attributes.
+      else if (k === 'style') el.style.cssText = String(v);
       else if (v === true) el.setAttribute(k, '');
       else el.setAttribute(k, String(v));
     }

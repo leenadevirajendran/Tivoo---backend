@@ -53,6 +53,7 @@ class LiveGatewayService:
             hostName=host.name if host else "Creator",
             hostUsername=host.username if host else "creator",
             hostAvatar=host.avatar_url if host else "",
+            hostVerified=bool(host.is_verified) if host else False,
             title=room.title,
             category=room.category,
             coverUrl=room.cover_url,
