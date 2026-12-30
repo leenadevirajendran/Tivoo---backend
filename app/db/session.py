@@ -45,6 +45,7 @@ def import_all_models() -> None:
     import app.modules.chat_realtime.models  # noqa: F401
     import app.modules.leaderboards_vip.models  # noqa: F401
     import app.modules.live_gateway.models  # noqa: F401
+    import app.modules.live_recordings.models  # noqa: F401
     import app.modules.notifications_fcm.models  # noqa: F401
     import app.modules.party_rooms.models  # noqa: F401
     import app.modules.pk_battle.models  # noqa: F401

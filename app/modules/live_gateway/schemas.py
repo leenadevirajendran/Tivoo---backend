@@ -32,6 +32,8 @@ class CreateLiveRoomRequest(BaseModel):
     allowChat: bool = True
     allowGifts: bool = True
     allowPk: bool = True
+    # Record the host's camera and mic (only when saving lives is turned on on the server).
+    saveRecording: bool = False
 
 
 class LiveRoomResponse(BaseModel):
@@ -178,3 +180,7 @@ class LiveSummaryResponse(BaseModel):
     totalGiftsStars: int = 0
     startedAt: datetime | None = None
     endedAt: datetime | None = None
+    # The saved recording of this live, if the host turned on "Save this live".
+    recordingId: str | None = None
+    # recording | ready | failed (empty when the live wasn't saved)
+    recordingStatus: str = ""

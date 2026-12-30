@@ -21,6 +21,8 @@ from app.modules.live_gateway.service import live_gateway_service
 from app.modules.notifications_fcm import router as notifications_router
 from app.modules.party_rooms.router import router as party_router
 from app.modules.reports import reports_admin_router, reports_router
+from app.modules.live_recordings import live_recordings_router
+from app.modules.live_recordings.service import live_recording_service
 from app.modules.pk_battle import router as pk_router
 from app.modules.pk_battle.service import pk_battle_service
 from app.modules.wallet_gifts import gifts_router, wallet_router, webhooks_router
@@ -56,7 +58,13 @@ _STALE_ROOM_SECONDS = 90
 
 def _run_stale_live_cleanup() -> int:
     with SessionLocal() as db:
-        return live_gateway_service.cleanup_stale_rooms(db, stale_seconds=_STALE_ROOM_SECONDS)
+        ended = live_gateway_service.cleanup_stale_rooms(db, stale_seconds=_STALE_ROOM_SECONDS)
+    try:
+        with SessionLocal() as db:
+            live_recording_service.cleanup(db)
+    except Exception:
+        _logger.exception("Live recording cleanup failed.")
+    return ended
 
 
 async def _stale_live_cleanup_loop(stop_event: asyncio.Event) -> None:
@@ -187,6 +195,7 @@ def create_app() -> FastAPI:
     app.include_router(banners_admin_router)
     app.include_router(reports_admin_router)
     app.include_router(admin_page_router)
+    app.include_router(live_recordings_router)
 
     return app
 

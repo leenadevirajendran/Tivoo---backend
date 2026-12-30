@@ -95,6 +95,13 @@ class Settings(BaseSettings):
     livekit_url: str = Field(default="")
     livekit_api_key: str = Field(default="")
     livekit_api_secret: str = Field(default="")
+    # Live recording (LiveKit Egress). Off until the Egress service runs on the server.
+    live_recording_enabled: bool = Field(default=False)
+    # Private folder for recordings (NOT under LOCAL_STORAGE_DIR, which is public at /media).
+    # Egress must write to the same absolute path (mount it at the same place in Docker).
+    recordings_dir: str = Field(default="recordings")
+    live_recording_keep_days: int = Field(default=30, ge=1)
+    live_recording_max_reel_seconds: int = Field(default=900, ge=60)
     agora_app_id: str = Field(default="")
     agora_app_certificate: str = Field(default="")
     rtmp_ingest_base_url: str = Field(default="rtmp://localhost/live")
@@ -162,6 +169,12 @@ class Settings(BaseSettings):
     @property
     def local_storage_path(self) -> Path:
         path = Path(self.local_storage_dir)
+        return path if path.is_absolute() else (BACKEND_ROOT / path).resolve()
+
+    @computed_field
+    @property
+    def recordings_path(self) -> Path:
+        path = Path(self.recordings_dir)
         return path if path.is_absolute() else (BACKEND_ROOT / path).resolve()
 
     @computed_field

@@ -38,6 +38,7 @@ from app.modules.wallet_gifts.models import GiftTransaction
 from app.realtime.connection_manager import realtime_hub
 from app.services.settings_service import settings_service
 from app.modules.wallet_gifts.levels import gifter_level
+from app.modules.live_recordings.service import live_recording_service
 
 
 class LiveGatewayService:
@@ -108,6 +109,9 @@ class LiveGatewayService:
             allow_pk=payload.allowPk,
         )
         db.add(room)
+        db.flush()
+        if payload.saveRecording:
+            live_recording_service.request(db, room)
         db.commit()
         db.refresh(room)
 
@@ -173,6 +177,8 @@ class LiveGatewayService:
                 {"roomId": room.id, "startedAt": room.started_at.isoformat() if room.started_at else None},
             )
             self._announce_live_list(room.id, "live")
+            if room.provider == "livekit":
+                live_recording_service.on_room_started(db, room)
         return self._serialize_room(room)
 
     def _after_room_ended(self, db: Session, room_id: str) -> None:
@@ -217,6 +223,7 @@ class LiveGatewayService:
         for row in active_rows:
             row.is_active = False
             row.left_at = now
+        live_recording_service.on_room_ended(db, room)
         if room.provider == "livekit":
             livekit_admin.close_room(room.room_key)
 
@@ -765,6 +772,7 @@ class LiveGatewayService:
             )
             or 0
         )
+        recording = live_recording_service.for_room(db, room.id)
         return LiveSummaryResponse(
             roomId=room.id,
             status=room.status,
@@ -778,6 +786,8 @@ class LiveGatewayService:
             totalGiftsStars=total_stars,
             startedAt=room.started_at,
             endedAt=room.ended_at,
+            recordingId=recording.id if recording else None,
+            recordingStatus=recording.status if recording and recording.status != "waiting" else "",
         )
 
     # ── LiveKit webhooks ────────────────────────────────────────────────────
@@ -790,6 +800,9 @@ class LiveGatewayService:
         heartbeat cleanup ends the room if the host doesn't return within 90 seconds.
         """
         kind = str(event.get("event") or "")
+        if kind.startswith("egress_"):
+            # Arrives after the live has ended, so it is handled before the checks below.
+            return live_recording_service.handle_egress_event(db, event)
         room_key = str((event.get("room") or {}).get("name") or "")
         if not room_key:
             return "ignored"

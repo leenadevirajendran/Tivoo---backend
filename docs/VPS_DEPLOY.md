@@ -111,6 +111,25 @@ curl -s https://api.tivoo.in/api/health                          # livekitConfig
 > Never run `certbot --nginx -d api.tivoo.in` against the `tivoo` site again: certbot rewrites
 > the IP block. Renewal (`certbot renew`) is safe.
 
+### Live recording (LiveKit Egress)
+"Save this live" records the host's camera and mic with LiveKit Egress (Participant Egress,
+no browser, about 1 CPU core per recording; 1 hour at 720p is about 1-1.5 GB).
+
+- Setup (once, as root, when nobody is live): `bash /opt/tivoo-backend/deploy/setup_egress.sh`.
+  It installs Redis (localhost only) and Docker, adds `redis:` to `livekit.yaml` (backup kept),
+  writes `/etc/livekit/egress.yaml` (mode 600, key pair copied from `.env` without printing it),
+  runs the `livekit-egress` container (`--network host`, restarts by itself), and sets
+  `LIVE_RECORDING_ENABLED=true` and `RECORDINGS_DIR=/opt/tivoo-recordings` in `.env`.
+- Recordings are written to `/opt/tivoo-recordings` (mode 700). It is **not** under the public
+  `/media` folder; the API serves files only through signed links for their host.
+- LiveKit sends `egress_ended` to the same webhook; the API then makes the thumbnail.
+- Unposted recordings are deleted after `LIVE_RECORDING_KEEP_DAYS` (30). Posting as a reel
+  (lives up to `LIVE_RECORDING_MAX_REEL_SECONDS`, 900) moves it into the normal reel files.
+- Turn recording off again: set `LIVE_RECORDING_ENABLED=false` and restart `tivoo-api`.
+- Checks: `docker ps --filter name=livekit-egress`, `docker logs --tail 30 livekit-egress`,
+  `du -sh /opt/tivoo-recordings`.
+
+
 ## Share links on tivoo.in (one time)
 
 Needs the GoDaddy record `A @ -> 72.62.66.99` (and `www` pointing to `tivoo.in`). The pages
