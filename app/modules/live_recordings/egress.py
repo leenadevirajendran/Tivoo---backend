@@ -65,7 +65,7 @@ def start_participant_recording(room_key: str, identity: str, filepath: str) -> 
         {
             "room_name": room_key,
             "identity": identity,
-            "preset": "H264_720P_30",
+            "preset": "PORTRAIT_H264_720P_30",  # 720x1280: phones stream upright
             "file_outputs": [{"file_type": "MP4", "filepath": filepath}],
         },
     )

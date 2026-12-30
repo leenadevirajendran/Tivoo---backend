@@ -202,6 +202,7 @@ def test_egress_request_shape(monkeypatch, livekit):  # noqa: F811 (fixture)
     url, body, headers = sent[0]
     assert url == "https://live.example.test/twirp/livekit.Egress/StartParticipantEgress"
     assert body["room_name"] == "live_x" and body["identity"] == "u_host"
+    assert body["preset"] == "PORTRAIT_H264_720P_30"
     assert body["file_outputs"] == [{"file_type": "MP4", "filepath": "/opt/tivoo-recordings/u_host/r1.mp4"}]
     claims = jwt.decode(headers["Authorization"][7:], LK_SECRET, algorithms=["HS256"])
     assert claims["video"] == {"roomRecord": True}
