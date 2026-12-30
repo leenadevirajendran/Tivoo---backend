@@ -13,6 +13,7 @@ from app.core.config import BACKEND_ROOT, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.db.session import SessionLocal, init_db
 from app.modules.admin import admin_page_router, admin_router
+from app.modules.banners import banners_admin_router, banners_router
 from app.modules.chat_realtime import chat_router, dm_router, ws_router
 from app.modules.leaderboards_vip import leaderboard_router, vip_router
 from app.modules.live_gateway import router as live_router
@@ -182,6 +183,8 @@ def create_app() -> FastAPI:
     app.include_router(music_router)
     app.include_router(admin_router)
     app.include_router(reports_router)
+    app.include_router(banners_router)
+    app.include_router(banners_admin_router)
     app.include_router(reports_admin_router)
     app.include_router(admin_page_router)
 
