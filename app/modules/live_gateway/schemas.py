@@ -42,6 +42,7 @@ class LiveRoomResponse(BaseModel):
     hostUsername: str
     hostAvatar: str = ""
     hostVerified: bool = False
+    hostGifterLevel: int = 0
     title: str
     category: str
     coverUrl: str = ""

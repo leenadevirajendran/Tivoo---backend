@@ -37,6 +37,7 @@ from app.modules.notifications_fcm.service import notification_service
 from app.modules.wallet_gifts.models import GiftTransaction
 from app.realtime.connection_manager import realtime_hub
 from app.services.settings_service import settings_service
+from app.modules.wallet_gifts.levels import gifter_level
 
 
 class LiveGatewayService:
@@ -54,6 +55,7 @@ class LiveGatewayService:
             hostUsername=host.username if host else "creator",
             hostAvatar=host.avatar_url if host else "",
             hostVerified=bool(host.is_verified) if host else False,
+            hostGifterLevel=gifter_level(None, host),
             title=room.title,
             category=room.category,
             coverUrl=room.cover_url,

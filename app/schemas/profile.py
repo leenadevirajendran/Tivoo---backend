@@ -21,6 +21,8 @@ class UserProfileResponse(BaseModel):
     phoneNumber: str = ""
     roles: list[str] = Field(default_factory=list)
     isVerified: bool = False
+    # Gifter level from coins spent on gifts (0 = none yet); set by the server only.
+    gifterLevel: int = 0
     isEmailVerified: bool = False
     isPhoneVerified: bool = False
     isPrivate: bool = False

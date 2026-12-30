@@ -39,6 +39,7 @@ from app.realtime.connection_manager import realtime_hub
 from app.services.presence_service import presence_service
 from app.services.settings_service import settings_service
 from app.services.storage_service import storage_service
+from app.modules.wallet_gifts.levels import gifter_level
 
 
 def _muted_message(until) -> str:
@@ -67,6 +68,7 @@ class ChatRealtimeService:
             senderUsername=sender.username if sender else "viewer",
             senderAvatar=sender.avatar_url if sender else "",
             senderVerified=bool(sender.is_verified) if sender else False,
+            senderGifterLevel=gifter_level(None, sender),
             messageType=row.message_type,
             content=row.content,
             colorHex=row.color_hex,

@@ -25,6 +25,7 @@ from app.services.presence_service import presence_service
 from app.services.settings_service import settings_service
 from app.services.storage_service import storage_service
 from app.utils.helpers import format_compact_count, normalize_username
+from app.modules.wallet_gifts.levels import gifter_level
 
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9._]{3,50}$")
 
@@ -147,6 +148,7 @@ class ProfileService:
             phoneNumber=(user.phone_number or "") if is_owner else "",
             roles=list(user.roles or ["Creator"]),
             isVerified=user.is_verified,
+            gifterLevel=gifter_level(db, user),
             isEmailVerified=user.is_email_verified,
             isPhoneVerified=user.is_phone_verified,
             isPrivate=user.is_private,
