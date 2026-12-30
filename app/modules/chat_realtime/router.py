@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+from typing import Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect, status
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -115,6 +117,28 @@ def mark_dm_conversation_read(
 ) -> dict[str, int | str]:
     """Explicitly mark a conversation's unread incoming messages as read."""
     return chat_realtime_service.mark_conversation_read(db, current_user, conversation_id)
+
+
+@dm_router.delete("/messages/{message_id}")
+def delete_dm_message(
+    message_id: str,
+    scope: Literal["everyone", "me"] = Query(default="me"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """scope=everyone: the sender unsends it for both people (pushes `dm_unsent`).
+    scope=me: hide it only for the signed-in user."""
+    return chat_realtime_service.delete_message(db, current_user, message_id, scope)
+
+
+@dm_router.delete("/conversations/{conversation_id}")
+def delete_dm_conversation(
+    conversation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Delete the whole chat for the signed-in user only; it comes back with the next new message."""
+    return chat_realtime_service.clear_conversation(db, current_user, conversation_id)
 
 
 @ws_router.websocket("/ws/live/{room_id}")

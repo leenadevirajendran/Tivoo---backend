@@ -93,3 +93,46 @@ class DmMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
 
     sender = relationship("User", foreign_keys=[sender_id])
+
+
+class DmMessageHide(Base):
+    """A message one person deleted for themselves ("Delete for you"). The other side keeps it."""
+
+    __tablename__ = "dm_message_hides"
+    __table_args__ = (
+        UniqueConstraint("user_id", "message_id", name="uq_dm_hide_user_message"),
+        Index("ix_dm_hides_user_conv", "user_id", "conversation_id"),
+        MYSQL_TABLE_ARGS,
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    message_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("dm_messages.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("dm_conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
+
+
+class DmConversationClear(Base):
+    """One person deleted a whole chat for themselves: messages up to `cleared_at` stay hidden
+    for them, and the chat leaves their inbox until a newer message arrives."""
+
+    __tablename__ = "dm_conversation_clears"
+    __table_args__ = (
+        UniqueConstraint("user_id", "conversation_id", name="uq_dm_clear_user_conv"),
+        MYSQL_TABLE_ARGS,
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("dm_conversations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    cleared_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)

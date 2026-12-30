@@ -1,9 +1,10 @@
 from __future__ import annotations
 import io
 import uuid
+from datetime import timedelta
 
 from PIL import Image, ImageOps, UnidentifiedImageError
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -12,7 +13,13 @@ from app.core.config import get_settings
 from app.core.security import utc_now
 from app.models.user import User
 from app.models.video import Video
-from app.modules.chat_realtime.models import DmConversation, DmMessage, LiveChatMessage
+from app.modules.chat_realtime.models import (
+    DmConversation,
+    DmConversationClear,
+    DmMessage,
+    DmMessageHide,
+    LiveChatMessage,
+)
 from app.modules.chat_realtime.schemas import (
     DmMediaUploadResponse,
     DmConversationResponse,
@@ -234,6 +241,43 @@ class ChatRealtimeService:
         )
 
     @staticmethod
+    def _preview_text(msg: DmMessage) -> str:
+        """The inbox line for a message (same wording as when it was sent)."""
+        if msg.message_type == "room_invite":
+            return "🎉 Chat room invite"
+        if msg.message_type == "reel":
+            return "Sent a reel"
+        if msg.message_type == "image":
+            return msg.content or "📷 Photo"
+        return msg.content
+
+    @staticmethod
+    def _cleared_at(db: Session, user_id: str, conversation_id: str):
+        return db.scalar(
+            select(DmConversationClear.cleared_at).where(
+                DmConversationClear.user_id == user_id,
+                DmConversationClear.conversation_id == conversation_id,
+            )
+        )
+
+    @staticmethod
+    def _visible_to(user_id: str, conversation_id: str, cleared_at) -> list:
+        """Conditions for the messages of a chat `user_id` still sees: not deleted for them,
+        and newer than the time they deleted the whole chat."""
+        conds = [
+            DmMessage.conversation_id == conversation_id,
+            ~DmMessage.id.in_(
+                select(DmMessageHide.message_id).where(
+                    DmMessageHide.user_id == user_id,
+                    DmMessageHide.conversation_id == conversation_id,
+                )
+            ),
+        ]
+        if cleared_at is not None:
+            conds.append(DmMessage.created_at > cleared_at)
+        return conds
+
+    @staticmethod
     def _get_or_create_conversation(db: Session, user_one_id: str, user_two_id: str) -> DmConversation:
         a, b = sorted((user_one_id, user_two_id))
         conv = db.scalar(
@@ -419,18 +463,43 @@ class ChatRealtimeService:
             return DmInboxResponse(conversations=[], total=0)
 
         conv_ids = [r.id for r in rows]
-        unread_rows = db.execute(
-            select(DmMessage.conversation_id, func.count())
-            .where(
+        clears = {
+            cid: at
+            for cid, at in db.execute(
+                select(DmConversationClear.conversation_id, DmConversationClear.cleared_at).where(
+                    DmConversationClear.user_id == user.id,
+                    DmConversationClear.conversation_id.in_(conv_ids),
+                )
+            ).all()
+        }
+        # A chat deleted for this user stays out of the inbox until a newer message arrives.
+        rows = [r for r in rows if r.id not in clears or r.last_message_at > clears[r.id]]
+        if not rows:
+            return DmInboxResponse(conversations=[], total=0)
+        conv_ids = [r.id for r in rows]
+        with_hides = set(
+            db.scalars(
+                select(DmMessageHide.conversation_id)
+                .where(DmMessageHide.user_id == user.id, DmMessageHide.conversation_id.in_(conv_ids))
+                .distinct()
+            ).all()
+        )
+        unread_map: dict[str, int] = {}
+        for cid, created in db.execute(
+            select(DmMessage.conversation_id, DmMessage.created_at).where(
                 and_(
                     DmMessage.conversation_id.in_(conv_ids),
                     DmMessage.recipient_id == user.id,
                     DmMessage.is_read.is_(False),
+                    ~DmMessage.id.in_(
+                        select(DmMessageHide.message_id).where(DmMessageHide.user_id == user.id)
+                    ),
                 )
             )
-            .group_by(DmMessage.conversation_id)
-        ).all()
-        unread_map = {cid: int(cnt) for cid, cnt in unread_rows}
+        ).all():
+            if cid in clears and created <= clears[cid]:
+                continue
+            unread_map[cid] = unread_map.get(cid, 0) + 1
 
         blocked = settings_service.blocked_ids(db, user.id)
         items: list[DmConversationResponse] = []
@@ -443,6 +512,16 @@ class ChatRealtimeService:
                 and peer.id not in blocked
                 and settings_service.get_preferences(db, peer.id).showActivityStatus
             )
+            last_text, last_time = conv.last_message_text, conv.last_message_at
+            if conv.id in with_hides:
+                # The newest message may be one this user deleted: show the newest they still see.
+                latest = db.scalar(
+                    select(DmMessage)
+                    .where(*self._visible_to(user.id, conv.id, clears.get(conv.id)))
+                    .order_by(DmMessage.created_at.desc())
+                    .limit(1)
+                )
+                last_text = self._preview_text(latest)[:300] if latest else ""
             items.append(
                 DmConversationResponse(
                     id=conv.id,
@@ -452,8 +531,8 @@ class ChatRealtimeService:
                     peerAvatar=peer.avatar_url,
                     peerVerified=peer.is_verified,
                     peerOnline=peer_online,
-                    lastMessage=conv.last_message_text,
-                    lastMessageTime=conv.last_message_at,
+                    lastMessage=last_text,
+                    lastMessageTime=last_time,
                     unreadCount=unread_map.get(conv.id, 0),
                 )
             )
@@ -507,11 +586,12 @@ class ChatRealtimeService:
                 {"conversationId": conv.id, "readerId": user.id, "readAt": now.isoformat()},
             )
 
+        visible = self._visible_to(user.id, conv.id, self._cleared_at(db, user.id, conv.id))
         total = int(
             db.scalar(
                 select(func.count())
                 .select_from(DmMessage)
-                .where(DmMessage.conversation_id == conv.id)
+                .where(*visible)
             )
             or 0
         )
@@ -519,7 +599,7 @@ class ChatRealtimeService:
             db.scalars(
                 select(DmMessage)
                 .options(joinedload(DmMessage.sender))
-                .where(DmMessage.conversation_id == conv.id)
+                .where(*visible)
                 .order_by(DmMessage.created_at.desc())
                 .offset((page - 1) * page_size)
                 .limit(page_size)
@@ -568,6 +648,92 @@ class ChatRealtimeService:
                 {"conversationId": conv.id, "readerId": user.id, "readAt": now.isoformat()},
             )
         return {"conversationId": conv.id, "markedRead": int(res.rowcount or 0)}
+
+    def delete_message(self, db: Session, user: User, message_id: str, scope: str) -> dict[str, str]:
+        """scope "everyone": the sender unsends it for both people. scope "me": hide it for this user."""
+        msg = db.get(DmMessage, message_id)
+        if not msg or user.id not in (msg.sender_id, msg.recipient_id):
+            raise NotFoundError("Message not found")
+        conv_id = msg.conversation_id
+
+        if scope != "everyone":
+            exists = db.scalar(
+                select(DmMessageHide.id).where(
+                    DmMessageHide.user_id == user.id, DmMessageHide.message_id == msg.id
+                )
+            )
+            if not exists:
+                try:
+                    with db.begin_nested():
+                        db.add(DmMessageHide(user_id=user.id, message_id=msg.id, conversation_id=conv_id))
+                    db.commit()
+                except IntegrityError:
+                    db.rollback()  # deleted twice at once: already hidden
+            return {"messageId": message_id, "conversationId": conv_id, "scope": "me"}
+
+        if msg.sender_id != user.id:
+            raise ForbiddenError("You can only unsend your own messages")
+        peer_id = msg.recipient_id
+        media_url = msg.media_url if msg.message_type == "image" else None
+        db.execute(delete(DmMessageHide).where(DmMessageHide.message_id == msg.id))
+        db.delete(msg)
+        db.flush()
+        conv = db.get(DmConversation, conv_id)
+        latest = db.scalar(
+            select(DmMessage)
+            .where(DmMessage.conversation_id == conv_id)
+            .order_by(DmMessage.created_at.desc())
+            .limit(1)
+        )
+        if conv is not None:
+            if latest is not None:
+                conv.last_message_text = self._preview_text(latest)[:300]
+                conv.last_message_at = latest.created_at
+            else:
+                conv.last_message_text = ""
+        db.commit()
+
+        if media_url:
+            own_prefix = storage_service.build_public_url(f"dm/{user.id}/")
+            still_used = db.scalar(select(DmMessage.id).where(DmMessage.media_url == media_url).limit(1))
+            if media_url.startswith(own_prefix) and not still_used:
+                key = "dm/" + media_url[len(storage_service.build_public_url("dm/")):]
+                try:
+                    storage_service.delete_key(key)
+                except OSError:
+                    pass  # the message is gone either way
+
+        payload = {"conversationId": conv_id, "messageId": message_id}
+        realtime_hub.send_to_user_sync(peer_id, "dm_unsent", payload)
+        realtime_hub.send_to_user_sync(user.id, "dm_unsent", payload)
+        return {"messageId": message_id, "conversationId": conv_id, "scope": "everyone"}
+
+    def clear_conversation(self, db: Session, user: User, conversation_id: str) -> dict[str, str]:
+        """Delete a whole chat for this user only. The other person keeps their copy."""
+        conv = db.get(DmConversation, conversation_id)
+        if not conv or user.id not in (conv.participant_a_id, conv.participant_b_id):
+            raise NotFoundError("Conversation not found")
+        # Rounded up to a whole second: MySQL DATETIME keeps no fractions and rounds them,
+        # so the last message must not end up "newer" than the clear.
+        cleared_at = max(utc_now(), conv.last_message_at).replace(microsecond=0) + timedelta(seconds=1)
+        row = db.scalar(
+            select(DmConversationClear).where(
+                DmConversationClear.user_id == user.id,
+                DmConversationClear.conversation_id == conv.id,
+            )
+        )
+        if row is None:
+            db.add(DmConversationClear(user_id=user.id, conversation_id=conv.id, cleared_at=cleared_at))
+        else:
+            row.cleared_at = cleared_at
+        # Single deletions in this chat are covered by the clear now.
+        db.execute(
+            delete(DmMessageHide).where(
+                DmMessageHide.user_id == user.id, DmMessageHide.conversation_id == conv.id
+            )
+        )
+        db.commit()
+        return {"conversationId": conv.id, "clearedAt": cleared_at.isoformat()}
 
 
 chat_realtime_service = ChatRealtimeService()
