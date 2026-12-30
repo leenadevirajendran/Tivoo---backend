@@ -20,6 +20,7 @@ from app.schemas.video import (
 )
 from app.services.feed_service import feed_service
 from app.services.reel_download_service import reel_download_service
+from app.services.video_edits import parse_edits
 
 router = APIRouter(prefix="/api/videos", tags=["Videos & Reels"])
 feed_router = APIRouter(prefix="/api/feed", tags=["Algorithmic Feed"])
@@ -69,6 +70,11 @@ def upload_video(
     original_volume: float | None = Form(default=None, ge=0, le=1),
     snap_lens_name: str | None = Form(default=None, max_length=120),
     tagged_usernames: str | None = Form(default=None, max_length=1000),
+    trim_start_ms: int | None = Form(default=None, ge=0),
+    trim_end_ms: int | None = Form(default=None, ge=0),
+    speed: float | None = Form(default=None),
+    color_matrix: str | None = Form(default=None, max_length=800),
+    overlay: UploadFile | None = File(default=None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> VideoPostResponse:
@@ -77,6 +83,11 @@ def upload_video(
     With `music_id` (a song from GET /api/music) the server mixes that song into the video,
     at `music_volume` over the video's own sound at `original_volume` (both 0..1).
     Without a song, `original_volume` still sets the video's own sound (0 = no sound).
+
+    Editor changes the server bakes in: `trim_start_ms`/`trim_end_ms` (cut, in the original
+    video's time), `speed` (0.5..2, sound too), `color_matrix` (the filter: JSON list of 20
+    numbers, Flutter ColorFilter.matrix) and `overlay` (a PNG drawn for the 9:16 editor frame,
+    such as the text, placed over the whole video).
     """
     return feed_service.upload_video(
         db=db,
@@ -96,6 +107,8 @@ def upload_video(
         original_volume=original_volume,
         snap_lens_name=snap_lens_name,
         tagged_usernames=tagged_usernames,
+        edits=parse_edits(trim_start_ms, trim_end_ms, speed, color_matrix),
+        overlay_file=overlay,
     )
 
 

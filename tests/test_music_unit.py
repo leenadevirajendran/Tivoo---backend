@@ -281,7 +281,7 @@ def test_upload_without_song_passes_the_video_sound_to_processing(client, db, mo
     seen: list[float] = []
     monkeypatch.setattr(get_settings(), "enable_auto_transcode", True)
     monkeypatch.setattr(
-        transcoder_service, "enqueue_transcode", lambda _vid, _path, vol=1.0: seen.append(vol)
+        transcoder_service, "enqueue_transcode", lambda _vid, _path, vol=1.0, _edits=None: seen.append(vol)
     )
     res = _upload(client, _user(db, "muter"), **form)
     assert res.status_code in (200, 201), res.text

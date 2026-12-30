@@ -107,7 +107,7 @@ def test_upload_video_notifies_tagged_and_mentioned_users(monkeypatch):
     monkeypatch.setattr(
         feed_service_module.transcoder_service,
         "enqueue_transcode",
-        lambda _vid, _path, _vol=1.0: None,
+        lambda _vid, _path, _vol=1.0, _edits=None: None,
     )
     monkeypatch.setattr(
         feed_service_module.storage_service,

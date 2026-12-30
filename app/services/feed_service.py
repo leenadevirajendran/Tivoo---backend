@@ -1,5 +1,6 @@
 from __future__ import annotations
 from collections.abc import Callable
+from dataclasses import replace
 import hashlib
 import logging
 from pathlib import Path
@@ -30,6 +31,7 @@ from app.services.settings_service import settings_service
 from app.services.music_service import clamp_volume, display_title, music_service
 from app.services.storage_service import storage_service
 from app.services.transcoder_service import transcoder_service
+from app.services.video_edits import MAX_OVERLAY_BYTES, VideoEdits, check_overlay
 from app.utils.helpers import extract_hashtags, extract_mentions, safe_extension
 
 _logger = logging.getLogger(__name__)
@@ -291,8 +293,15 @@ class FeedService:
         music_id: str | None = None,
         music_volume: float | None = None,
         original_volume: float | None = None,
+        edits: VideoEdits | None = None,
+        overlay_file: UploadFile | None = None,
     ) -> VideoPostResponse:
         settings = get_settings()
+        overlay_bytes = b""
+        if overlay_file is not None and overlay_file.filename:
+            overlay_bytes = overlay_file.file.read(MAX_OVERLAY_BYTES + 1)
+            if overlay_bytes:
+                check_overlay(overlay_bytes)
         track = None
         if music_id and music_id.strip():
             track = music_service.get_active(db, music_id.strip())
@@ -419,7 +428,13 @@ class FeedService:
                     transcode_source = persistent_tmp
                 # Without a song, the creator's video-sound level (0 = muted) is applied here.
                 own_volume = clamp_volume(original_volume, 1.0) if track is None else 1.0
-                transcoder_service.enqueue_transcode(video.id, transcode_source, own_volume)
+                job_edits = edits
+                if overlay_bytes:
+                    # Kept outside the upload folder (removed below); the job deletes it.
+                    overlay_path = Path(tempfile.gettempdir()) / f"tivoo_overlay_{video_id}.png"
+                    overlay_path.write_bytes(overlay_bytes)
+                    job_edits = replace(edits or VideoEdits(), overlay_path=overlay_path)
+                transcoder_service.enqueue_transcode(video.id, transcode_source, own_volume, job_edits)
 
             return self._serialize_video(
                 video, liked_video_ids=set(), followed_author_ids=set(), viewer_id=video.author_id

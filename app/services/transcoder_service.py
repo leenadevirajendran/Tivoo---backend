@@ -2,6 +2,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
+import logging
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,6 +15,9 @@ from app.models.music import VideoMusic
 from app.models.video import Video
 from app.services.music_service import MusicMix, build_mp4_command
 from app.services.storage_service import storage_service
+from app.services.video_edits import VideoEdits, build_edit_command
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -138,17 +142,47 @@ class TranscoderService:
             start_seconds=choice.start_seconds,
         )
 
-    def enqueue_transcode(self, video_id: str, raw_local_path: Path, original_volume: float = 1.0) -> None:
+    def enqueue_transcode(
+        self,
+        video_id: str,
+        raw_local_path: Path,
+        original_volume: float = 1.0,
+        edits: VideoEdits | None = None,
+    ) -> None:
         """Dispatch H.264 + HLS transcoding in background thread pool.
 
         `original_volume` (0..1) is the video's own sound when no song was picked (0 = muted).
+        `edits` are the editor's trim, speed, filter and picture layer, applied first.
         """
         settings = get_settings()
         if not settings.enable_auto_transcode:
+            if edits is not None and edits.overlay_path is not None:
+                edits.overlay_path.unlink(missing_ok=True)
             return
-        self._get_executor().submit(self._run_transcode_job, video_id, raw_local_path, original_volume)
+        self._get_executor().submit(self._run_transcode_job, video_id, raw_local_path, original_volume, edits)
 
-    def _run_transcode_job(self, video_id: str, raw_local_path: Path, original_volume: float = 1.0) -> None:
+    def _apply_edits(self, source: Path, has_audio: bool, edits: VideoEdits, work_dir: Path) -> Path:
+        """Bakes the editor's changes into a new file. If FFmpeg fails, the reel keeps the original."""
+        settings = get_settings()
+        edited = work_dir / "edited.mp4"
+        cmd = build_edit_command(settings.ffmpeg_bin, source, edited, has_audio, edits)
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        except (subprocess.SubprocessError, OSError) as exc:
+            _logger.warning("Applying editor changes failed: %s", exc.__class__.__name__)
+            return source
+        if proc.returncode != 0 or not edited.exists():
+            _logger.warning("Applying editor changes failed: %s", (proc.stderr or "")[-300:])
+            return source
+        return edited
+
+    def _run_transcode_job(
+        self,
+        video_id: str,
+        raw_local_path: Path,
+        original_volume: float = 1.0,
+        edits: VideoEdits | None = None,
+    ) -> None:
         settings = get_settings()
         work_dir = Path(tempfile.mkdtemp(prefix=f"tivoo_tr_{video_id}_"))
 
@@ -161,7 +195,12 @@ class TranscoderService:
             video.transcoding_error = None
             db.commit()
 
-            probe = self.probe_video(raw_local_path)
+            source = raw_local_path
+            probe = self.probe_video(source)
+            if edits is not None and not edits.is_empty:
+                source = self._apply_edits(source, probe.has_audio, edits, work_dir)
+                if source != raw_local_path:
+                    probe = self.probe_video(source)
             mp4_out = work_dir / "optimized.mp4"
 
             # 1. Universal H.264 + faststart MP4 (max 1080px wide), with the creator's song
@@ -169,7 +208,7 @@ class TranscoderService:
             mix = self._load_music_mix(db, video_id, work_dir)
             mp4_cmd = build_mp4_command(
                 settings.ffmpeg_bin,
-                raw_local_path,
+                source,
                 mp4_out,
                 has_audio=probe.has_audio,
                 duration_seconds=probe.duration_seconds,
@@ -184,7 +223,7 @@ class TranscoderService:
                 # Mixing failed (bad song file?): post the video with its own sound instead.
                 mp4_cmd = build_mp4_command(
                     settings.ffmpeg_bin,
-                    raw_local_path,
+                    source,
                     mp4_out,
                     has_audio=probe.has_audio,
                     duration_seconds=probe.duration_seconds,
@@ -305,6 +344,8 @@ class TranscoderService:
         finally:
             db.close()
             shutil.rmtree(work_dir, ignore_errors=True)
+            if edits is not None and edits.overlay_path is not None:
+                edits.overlay_path.unlink(missing_ok=True)
             # If uploaded to cloud (S3/R2), remove temporary staging file from temp folder
             if settings.storage_backend != "local" and raw_local_path.exists():
                 raw_local_path.unlink(missing_ok=True)
