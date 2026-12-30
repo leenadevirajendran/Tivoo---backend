@@ -24,7 +24,9 @@ class UserProfileResponse(BaseModel):
     isEmailVerified: bool = False
     isPhoneVerified: bool = False
     isPrivate: bool = False
-    isOnline: bool = True
+    isOnline: bool = False
+    # When they last had the app open (null = hidden or more than 24 h ago). isOnline = within 2 min.
+    lastActiveAt: datetime | None = None
     postsCount: int = 0
     followingCount: int = 0
     followersCount: str = "0"

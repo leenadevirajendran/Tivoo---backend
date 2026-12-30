@@ -152,3 +152,16 @@ class Follow(Base):
     followed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
 
+
+
+class UserPresence(Base):
+    """When the app was last open for this user (its live connection checks in every 20 s).
+    Drives "Active now" / "Active 12m ago"; `users.is_online` is no longer used for that."""
+
+    __tablename__ = "user_presence"
+    __table_args__ = (MYSQL_TABLE_ARGS,)
+
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    last_active_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)

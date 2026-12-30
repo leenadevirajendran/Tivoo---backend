@@ -113,6 +113,8 @@ class DmConversationResponse(BaseModel):
     peerAvatar: str = ""
     peerVerified: bool = False
     peerOnline: bool = False
+    # When the peer last had the app open (null = hidden or more than 24 h ago). peerOnline = within 2 min.
+    peerLastActiveAt: datetime | None = None
     lastMessage: str
     lastMessageTime: datetime
     unreadCount: int = 0

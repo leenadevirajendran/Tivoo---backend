@@ -20,6 +20,7 @@ from app.modules.chat_realtime.schemas import (
     LiveChatMessageResponse,
 )
 from app.modules.chat_realtime.service import chat_realtime_service
+from app.services.presence_service import presence_service
 from app.realtime.connection_manager import realtime_hub
 
 chat_router = APIRouter(prefix="/api/chat", tags=["Live Chat & Barrage"])
@@ -216,6 +217,16 @@ async def pk_battle_websocket(
         realtime_hub.disconnect_room(channel_key, websocket)
 
 
+def _touch_presence(user_id: str, force: bool = False) -> None:
+    db = SessionLocal()
+    try:
+        presence_service.touch(db, user_id, force=force)
+    except Exception:  # noqa: BLE001 - presence must never break the chat connection
+        db.rollback()
+    finally:
+        db.close()
+
+
 @ws_router.websocket("/ws/dm")
 async def direct_messages_websocket(
     websocket: WebSocket,
@@ -237,11 +248,14 @@ async def direct_messages_websocket(
         db.close()
 
     await realtime_hub.connect_user(user_id, websocket)
+    _touch_presence(user_id, force=True)
     try:
         while True:
             frame = await websocket.receive_json()
             action = str(frame.get("type", "send_dm"))
             if action == "ping":
+                # The app checks in every 20 s while it is open: that is what "Active now" means.
+                _touch_presence(user_id)
                 await websocket.send_json({"event": "pong", "data": {}})
                 continue
 
@@ -269,3 +283,4 @@ async def direct_messages_websocket(
         pass
     finally:
         realtime_hub.disconnect_user(user_id, websocket)
+        _touch_presence(user_id, force=True)  # "Active 1m ago" counts from when the app closed

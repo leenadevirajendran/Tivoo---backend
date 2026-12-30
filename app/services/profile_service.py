@@ -21,6 +21,7 @@ from app.schemas.profile import (
     UsernameAvailabilityResponse,
     UserProfileResponse,
 )
+from app.services.presence_service import presence_service
 from app.services.settings_service import settings_service
 from app.services.storage_service import storage_service
 from app.utils.helpers import format_compact_count, normalize_username
@@ -127,6 +128,7 @@ class ProfileService:
     ) -> UserProfileResponse:
         follow_status, _, outgoing = self.resolve_follow_status(db, viewer_id, user.id)
         is_owner = viewer_id == user.id or include_private_contact
+        seen = None if is_owner else presence_service.status_for(db, viewer_id, user.id)
         posts_count = db.scalar(select(func.count(Video.id)).where(Video.author_id == user.id)) or 0
         followers_count, following_count = self._compute_follow_counts(db, user.id)
         return UserProfileResponse(
@@ -148,8 +150,8 @@ class ProfileService:
             isEmailVerified=user.is_email_verified,
             isPhoneVerified=user.is_phone_verified,
             isPrivate=user.is_private,
-            isOnline=user.is_online
-            and (is_owner or settings_service.get_preferences(db, user.id).showActivityStatus),
+            isOnline=is_owner or presence_service.is_active_now(seen),
+            lastActiveAt=seen,
             postsCount=int(posts_count),
             followingCount=following_count,
             followersCount=format_compact_count(followers_count),

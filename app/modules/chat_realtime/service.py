@@ -36,6 +36,7 @@ from app.modules.chat_realtime.schemas import (
 from app.modules.live_gateway.models import LiveRoom, LiveRoomBan
 from app.modules.notifications_fcm.service import notification_service
 from app.realtime.connection_manager import realtime_hub
+from app.services.presence_service import presence_service
 from app.services.settings_service import settings_service
 from app.services.storage_service import storage_service
 
@@ -502,16 +503,19 @@ class ChatRealtimeService:
             unread_map[cid] = unread_map.get(cid, 0) + 1
 
         blocked = settings_service.blocked_ids(db, user.id)
+        i_show_mine = settings_service.get_preferences(db, user.id).showActivityStatus
+        peer_ids = [r.participant_b_id if r.participant_a_id == user.id else r.participant_a_id for r in rows]
+        last_active = presence_service.last_active_map(db, peer_ids) if i_show_mine else {}
         items: list[DmConversationResponse] = []
         for conv in rows:
             peer = conv.participant_b if conv.participant_a_id == user.id else conv.participant_a
             if not peer:
                 continue
-            peer_online = (
-                peer.is_online
-                and peer.id not in blocked
-                and settings_service.get_preferences(db, peer.id).showActivityStatus
-            )
+            # Like Instagram: hidden if they hide theirs, if I hide mine, or if either blocked the other.
+            peer_seen = None
+            if i_show_mine and peer.id not in blocked and settings_service.get_preferences(db, peer.id).showActivityStatus:
+                peer_seen = presence_service.shown(last_active.get(peer.id))
+            peer_online = presence_service.is_active_now(peer_seen)
             last_text, last_time = conv.last_message_text, conv.last_message_at
             if conv.id in with_hides:
                 # The newest message may be one this user deleted: show the newest they still see.
@@ -531,6 +535,7 @@ class ChatRealtimeService:
                     peerAvatar=peer.avatar_url,
                     peerVerified=peer.is_verified,
                     peerOnline=peer_online,
+                    peerLastActiveAt=peer_seen,
                     lastMessage=last_text,
                     lastMessageTime=last_time,
                     unreadCount=unread_map.get(conv.id, 0),

@@ -141,7 +141,10 @@ def test_preferences_default_save_and_stay_separate(client, db):
 
 
 def test_activity_status_is_hidden_from_others_only(client, db):
-    alice, bob = _user(db, "alice", is_online=True), _user(db, "bob")
+    from app.services.presence_service import presence_service
+
+    alice, bob = _user(db, "alice"), _user(db, "bob")
+    presence_service.touch(db, alice.id, force=True)  # alice has the app open
     assert profile_service.serialize_profile(db, alice, viewer_id=bob.id).isOnline is True
     _set(client, alice, showActivityStatus=False)
     assert profile_service.serialize_profile(db, alice, viewer_id=bob.id).isOnline is False
