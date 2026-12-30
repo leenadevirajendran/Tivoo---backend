@@ -54,3 +54,8 @@ class NotificationListResponse(BaseModel):
 class MarkNotificationsReadResponse(BaseModel):
     updatedCount: int
     unreadCount: int
+
+
+class HideNotificationsResponse(BaseModel):
+    deletedCount: int
+    unreadCount: int

@@ -7,6 +7,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.modules.notifications_fcm.schemas import (
     DeviceTokenResponse,
+    HideNotificationsResponse,
     MarkNotificationsReadResponse,
     NotificationListResponse,
     RegisterDeviceRequest,
@@ -72,3 +73,22 @@ def mark_all_notifications_read(
 ) -> MarkNotificationsReadResponse:
     """Mark every unread notification as read."""
     return notification_service.mark_read(db, current_user, notification_id=None)
+
+
+@router.delete("/{notification_id}", response_model=HideNotificationsResponse)
+def hide_notification(
+    notification_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HideNotificationsResponse:
+    """Hide (delete) one of your notifications."""
+    return notification_service.hide(db, current_user, notification_id=notification_id)
+
+
+@router.delete("", response_model=HideNotificationsResponse)
+def clear_all_notifications(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> HideNotificationsResponse:
+    """Clear all: delete every notification shown in your Notifications list."""
+    return notification_service.hide(db, current_user, notification_id=None)

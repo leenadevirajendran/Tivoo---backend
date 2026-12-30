@@ -1,5 +1,5 @@
 from __future__ import annotations
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundError
@@ -10,6 +10,7 @@ from app.modules.notifications_fcm.fcm_client import fcm_client
 from app.modules.notifications_fcm.models import DevicePushToken, PushNotification
 from app.modules.notifications_fcm.schemas import (
     DeviceTokenResponse,
+    HideNotificationsResponse,
     MarkNotificationsReadResponse,
     NotificationListResponse,
     NotificationResponse,
@@ -231,6 +232,50 @@ class NotificationService:
             or 0
         )
         return MarkNotificationsReadResponse(updatedCount=updated, unreadCount=unread_count)
+
+    def _unread_count(self, db: Session, user_id: str) -> int:
+        return int(
+            db.scalar(
+                select(func.count())
+                .select_from(PushNotification)
+                .where(
+                    PushNotification.user_id == user_id,
+                    PushNotification.is_read.is_(False),
+                    PushNotification.notification_type.notin_(_INBOX_ONLY_TYPES),
+                )
+            )
+            or 0
+        )
+
+    def hide(
+        self,
+        db: Session,
+        user: User,
+        notification_id: str | None = None,
+    ) -> HideNotificationsResponse:
+        """Removes one of the user's notifications, or all of them (Clear all).
+
+        Only rows shown in the Notifications list are touched; messages and follow requests
+        keep their own screens.
+        """
+        if notification_id:
+            row = db.get(PushNotification, notification_id)
+            if not row or row.user_id != user.id:
+                raise NotFoundError("Notification not found")
+            db.delete(row)
+            deleted = 1
+        else:
+            result = db.execute(
+                delete(PushNotification).where(
+                    PushNotification.user_id == user.id,
+                    PushNotification.notification_type.notin_(_INBOX_ONLY_TYPES),
+                )
+            )
+            deleted = int(result.rowcount or 0)
+        db.commit()
+        return HideNotificationsResponse(
+            deletedCount=deleted, unreadCount=self._unread_count(db, user.id)
+        )
 
     def dispatch_notification(
         self,
