@@ -1,7 +1,9 @@
 """Real "Active now", like Instagram.
 
-The app's live connection (/ws/dm) checks in every 20 seconds while the app is open. Each
-check-in (saved at most once a minute) moves `user_presence.last_active_at` forward, so:
+The app's live connections (/ws/dm) check in every 20 seconds and say whether Tivoo is on
+screen (`active`). Only on-screen check-ins (saved at most once a minute) move
+`user_presence.last_active_at` forward, plus one "away" note when the app leaves the screen.
+Connections may stay open in the background (PK, live) without counting. So:
 
 - Active now: last active within 2 minutes.
 - Active 12m ago / 3h ago: within 24 hours (the app shows the words from `lastActiveAt`).

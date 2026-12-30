@@ -112,3 +112,33 @@ def test_dm_connection_check_ins_mark_active(client, db, monkeypatch):
     db.expire_all()
     row = db.get(UserPresence, anna.id)
     assert row is not None and utc_now() - row.last_active_at < timedelta(seconds=30)
+
+
+def test_background_check_ins_do_not_count_and_away_saves_the_leave_time(client, db, monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+
+    from app.core.security import create_access_token
+    from app.modules.chat_realtime import router as chat_router
+
+    monkeypatch.setattr(chat_router, "SessionLocal", sessionmaker(bind=db.get_bind()))
+    anna = _user(db, "anna")
+    token = create_access_token(anna.id)[0]
+    with client.websocket_connect(f"/ws/dm?token={token}") as ws:
+        # Connecting from the background, and its check-ins, never count.
+        ws.send_json({"type": "ping", "active": False})
+        assert ws.receive_json()["event"] == "pong"
+        db.expire_all()
+        assert db.get(UserPresence, anna.id) is None
+
+        ws.send_json({"type": "ping", "active": True})
+        assert ws.receive_json()["event"] == "pong"
+        db.expire_all()
+        row = db.get(UserPresence, anna.id)
+        row.last_active_at = utc_now() - timedelta(seconds=40)
+        db.commit()
+
+        ws.send_json({"type": "away"})  # left the screen: saved straight away
+        ws.send_json({"type": "ping", "active": False})
+        assert ws.receive_json()["event"] == "pong"
+    db.expire_all()
+    assert utc_now() - db.get(UserPresence, anna.id).last_active_at < timedelta(seconds=5)

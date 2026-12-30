@@ -248,15 +248,20 @@ async def direct_messages_websocket(
         db.close()
 
     await realtime_hub.connect_user(user_id, websocket)
-    _touch_presence(user_id, force=True)
     try:
         while True:
             frame = await websocket.receive_json()
             action = str(frame.get("type", "send_dm"))
             if action == "ping":
-                # The app checks in every 20 s while it is open: that is what "Active now" means.
-                _touch_presence(user_id)
+                # The app checks in every 20 s. Only check-ins sent while it is on screen count
+                # for "Active now" (older app builds send no flag and count, as before).
+                if frame.get("active", True) is not False:
+                    _touch_presence(user_id)
                 await websocket.send_json({"event": "pong", "data": {}})
+                continue
+            if action == "away":
+                # The app just left the screen: "Active 1m ago" counts from this moment.
+                _touch_presence(user_id, force=True)
                 continue
 
             if action == "send_dm":
@@ -283,4 +288,3 @@ async def direct_messages_websocket(
         pass
     finally:
         realtime_hub.disconnect_user(user_id, websocket)
-        _touch_presence(user_id, force=True)  # "Active 1m ago" counts from when the app closed
