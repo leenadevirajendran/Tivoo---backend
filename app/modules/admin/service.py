@@ -51,7 +51,9 @@ class AdminService:
             return int(db.scalar(stmt) or 0)
 
         week_ago = utc_now() - timedelta(days=7)
-        open_reports = 0
+        from app.modules.reports.models import Report
+
+        open_reports = count(select(func.count()).select_from(Report).where(Report.status == "open"))
         return AdminDashboardResponse(
             users=count(select(func.count()).select_from(User)),
             newUsers7d=count(select(func.count()).select_from(User).where(User.created_at >= week_ago)),
