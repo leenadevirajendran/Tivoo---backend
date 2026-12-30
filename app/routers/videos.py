@@ -2,6 +2,9 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi.responses import FileResponse, RedirectResponse
+from pydantic import BaseModel
+from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user, get_optional_current_user
@@ -16,6 +19,7 @@ from app.schemas.video import (
     VideoPostResponse,
 )
 from app.services.feed_service import feed_service
+from app.services.reel_download_service import reel_download_service
 
 router = APIRouter(prefix="/api/videos", tags=["Videos & Reels"])
 feed_router = APIRouter(prefix="/api/feed", tags=["Algorithmic Feed"])
@@ -103,6 +107,42 @@ def get_video(
 ) -> VideoPostResponse:
     """Retrieve a single reel including current H.264/HLS transcoding status."""
     return feed_service.get_video_by_id(db, video_id, viewer)
+
+
+class DownloadLinkResponse(BaseModel):
+    url: str
+    expiresAt: datetime
+
+
+@router.get("/{video_id}/download-link", response_model=DownloadLinkResponse)
+def get_download_link(
+    video_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> DownloadLinkResponse:
+    """A download URL for this reel that works for 5 minutes, only for the signed-in viewer."""
+    url, expires_at = reel_download_service.create_link(db, current_user, video_id)
+    return DownloadLinkResponse(url=url, expiresAt=expires_at)
+
+
+@router.get("/{video_id}/download", include_in_schema=False)
+def download_video(
+    video_id: str,
+    u: str = Query(..., max_length=36),
+    exp: int = Query(...),
+    sig: str = Query(..., max_length=64),
+    db: Session = Depends(get_db),
+):
+    """Opens a link from /download-link; the rules are checked again here."""
+    path, url = reel_download_service.open_link(db, video_id, u, exp, sig)
+    if path is not None:
+        return FileResponse(
+            path,
+            media_type="video/mp4",
+            filename=f"tivoo_reel_{video_id}.mp4",
+            headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"},
+        )
+    return RedirectResponse(url, status_code=302)
 
 
 @router.delete("/{video_id}")
