@@ -145,11 +145,12 @@ def build_edit_command(
     vf.append("format=yuv420p")
     graph = f"[0:v]{','.join(vf)}[base]"
     if edits.overlay_path is not None:
-        # The layer was drawn for the editor's 9:16 frame, which covers the video:
-        # scale it to cover the video the same way, centred, and let the edges fall off.
+        # The editor shows the middle 9:16 part of the video (it fills the frame and crops
+        # the rest), and the layer was drawn over that part. So fit the layer inside the
+        # video, centred: for a 3:4 camera video it spans the full height, not the width.
         graph += (
             ";[1:v][base]scale2ref="
-            "w='max(main_w,main_h*iw/ih)':h='max(main_h,main_w*ih/iw)'[layer][base2]"
+            "w='min(main_w,main_h*iw/ih)':h='min(main_h,main_w*ih/iw)'[layer][base2]"
             ";[base2][layer]overlay=x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2':format=auto,"
             "format=yuv420p[v]"
         )

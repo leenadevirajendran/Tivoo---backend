@@ -112,11 +112,22 @@ def test_command_with_every_edit():
     graph = cmd[cmd.index("-filter_complex") + 1]
     assert graph.startswith("[0:v]setpts=PTS/2.0000,format=rgb24,colorchannelmixer=rr=1.1000:")
     assert "lutrgb=r='clip(val+12.00,0,255)':g='clip(val+4.00,0,255)':b='clip(val+-6.00,0,255)'" in graph
-    assert "[1:v][base]scale2ref=w='max(main_w,main_h*iw/ih)':h='max(main_h,main_w*ih/iw)'" in graph
+    assert "[1:v][base]scale2ref=w='min(main_w,main_h*iw/ih)':h='min(main_h,main_w*ih/iw)'" in graph
     assert "overlay=x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2'" in graph
     assert graph.endswith(";[0:a]atempo=2.0000[a]")
     assert cmd[cmd.index("-map") + 1] == "[v]"
     assert "[a]" in cmd and "-c:a" in cmd and cmd[-1] == "out.mp4"
+
+
+def test_layer_fits_the_part_of_the_video_the_editor_shows():
+    # Same sums as the scale2ref expressions: a 720x1280 layer on a 768x1024 (3:4) camera
+    # video spans the full height and sits in the middle, like the editor's 9:16 crop.
+    def fit(main_w, main_h, iw=720, ih=1280):
+        return min(main_w, main_h * iw / ih), min(main_h, main_w * ih / iw)
+
+    assert fit(768, 1024) == (576, 1024)
+    assert fit(1080, 1920) == (1080, 1920)
+    assert fit(1920, 1080) == (607.5, 1080)
 
 
 def test_command_trim_only_keeps_sound_untouched():
