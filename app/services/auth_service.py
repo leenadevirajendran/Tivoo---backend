@@ -34,6 +34,7 @@ from app.schemas.auth import (
     ChangePasswordRequest,
     EmailOtpSendRequest,
     EmailOtpVerifyRequest,
+    GoogleSignInRequest,
     LoginRequest,
     OtpDispatchResponse,
     PasswordResetRequest,
@@ -44,6 +45,7 @@ from app.schemas.auth import (
 )
 from app.services.email_service import email_service
 from app.services.feed_service import feed_service
+from app.services.google_auth import verify_google_id_token
 from app.services.profile_service import profile_service
 from app.services.settings_service import settings_service
 from app.services.sms_service import sms_service
@@ -307,6 +309,32 @@ class AuthService:
         db.commit()
         db.refresh(user)
 
+        return self._issue_session_tokens(db, user, device_info=payload.deviceInfo)
+
+    def sign_in_with_google(self, db: Session, payload: GoogleSignInRequest) -> TokenResponse:
+        """Signs in with a Google account, like email OTP: the same verified email is the
+        same Tivoo account, and a new email gets a new account."""
+        identity = verify_google_id_token(payload.idToken)
+        email = normalize_email(identity.email)
+        user = db.scalar(select(User).where(User.email == email))
+        if not user:
+            display_name = identity.name or email.split("@")[0].replace(".", " ").title()
+            user = User(
+                name=display_name[:100],
+                username=self._unique_username_from_seed(db, email),
+                email=email,
+                avatar_url=identity.picture[:512],
+                is_email_verified=True,
+                roles=["Creator"],
+            )
+            db.add(user)
+            db.flush()
+        else:
+            self._reactivate_or_reject(db, user)
+            user.is_email_verified = True
+
+        db.commit()
+        db.refresh(user)
         return self._issue_session_tokens(db, user, device_info=payload.deviceInfo)
 
     def send_phone_otp(self, db: Session, payload: PhoneOtpSendRequest) -> OtpDispatchResponse:

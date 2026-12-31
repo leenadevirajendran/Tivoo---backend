@@ -245,6 +245,24 @@ it lives outside the code folder, in `/etc/tivoo/`, and never goes into git.
 To replace the key later (for example if it leaked): delete the old key in the same
 Service accounts page, generate a new one and repeat steps 2–3.
 
+## Sign in with Google (one time)
+
+The server checks Google's sign-in proof against the app's Web client ID. It is public
+(it is also in the app and in `google-services.json`, `client_type` 3), not a secret.
+
+```bash
+cd /opt/tivoo-backend
+grep -q '^GOOGLE_WEB_CLIENT_ID=' .env \
+  && sed -i 's|^GOOGLE_WEB_CLIENT_ID=.*|GOOGLE_WEB_CLIENT_ID=215021358568-r56oesll8hbssa2457vjo3d34lf74qm0.apps.googleusercontent.com|' .env \
+  || echo 'GOOGLE_WEB_CLIENT_ID=215021358568-r56oesll8hbssa2457vjo3d34lf74qm0.apps.googleusercontent.com' >> .env
+systemctl restart tivoo-api
+```
+
+Every signing key that builds the app needs its SHA-1 in Firebase → Project settings →
+Your apps → Android app → SHA certificate fingerprints, or Google sign-in fails in that
+build. Today the builds use the debug key; add the upload key and the Play App Signing key
+(Play Console → Setup → App signing) before the Play Store release.
+
 ## Hostinger Firewall Check
 In Hostinger hPanel -> **Security -> Firewall**, ensure inbound TCP ports **22** (SSH), **80** (HTTP), and **443** (HTTPS) are allowed.
 For live video also allow **TCP 7881** and **UDP 50000-60000**. Do not open 7880 (nginx proxies it).

@@ -61,6 +61,11 @@ class EmailOtpVerifyRequest(BaseModel):
     deviceInfo: str = Field(default="web", max_length=255)
 
 
+class GoogleSignInRequest(BaseModel):
+    idToken: str = Field(..., min_length=20, max_length=4096)
+    deviceInfo: str = Field(default="web", max_length=255)
+
+
 class PhoneOtpSendRequest(BaseModel):
     phoneNumber: str = Field(..., min_length=7, max_length=30)
     purpose: Literal["login", "verify_phone", "reset_password"] = "login"

@@ -130,6 +130,10 @@ class Settings(BaseSettings):
     apple_shared_secret: str = Field(default="")
     apple_iap_webhook_secret: str = Field(default="")
 
+    # Sign in with Google: the Web client ID from google-services.json (client_type 3).
+    # Comma separated when more apps sign in (the iOS client ID joins later). Not a secret.
+    google_web_client_id: str = Field(default="")
+
     # 8. Push Notifications (Firebase Cloud Messaging HTTP v1)
     fcm_project_id: str = Field(default="")
     fcm_service_account_path: str = Field(default="")

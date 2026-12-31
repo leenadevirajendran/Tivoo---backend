@@ -10,6 +10,7 @@ from app.schemas.auth import (
     DeleteAccountRequest,
     EmailOtpSendRequest,
     EmailOtpVerifyRequest,
+    GoogleSignInRequest,
     LoginRequest,
     LogoutRequest,
     OtpDispatchResponse,
@@ -49,6 +50,13 @@ def send_email_otp(payload: EmailOtpSendRequest, db: Session = Depends(get_db)) 
 def verify_email_otp(payload: EmailOtpVerifyRequest, db: Session = Depends(get_db)) -> TokenResponse:
     """Verify an email OTP and sign in or verify the user's email address."""
     return auth_service.verify_email_otp(db, payload)
+
+
+@router.post("/google", response_model=TokenResponse)
+def sign_in_with_google(payload: GoogleSignInRequest, db: Session = Depends(get_db)) -> TokenResponse:
+    """Sign in with a Google ID token, checked against Google's keys. Signs in the account
+    with that verified email, or creates one."""
+    return auth_service.sign_in_with_google(db, payload)
 
 
 @router.post("/phone/send-otp", response_model=OtpDispatchResponse)
