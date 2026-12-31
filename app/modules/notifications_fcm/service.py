@@ -1,4 +1,6 @@
 from __future__ import annotations
+import uuid
+
 from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm import Session
 
@@ -43,6 +45,15 @@ _MUTABLE_TYPES = {"live_started", "pk_started"}
 # Kept out of the Notifications list and its unread count: messages have the inbox, and
 # follow requests have their own "Follow requests" row. Push alerts still go out.
 _INBOX_ONLY_TYPES = ("dm_received", "follow_request")
+
+
+def push_title(title: str, actor: User | None) -> str:
+    """The phone alert's title. Titles written for the Notifications list, where the name
+    shows beside them ("liked your post"), get the person's name in front of them:
+    "Asha liked your post". Titles that already say who it is stay as they are."""
+    if actor and actor.name and title[:1].islower():
+        return f"{actor.name} {title}"
+    return title
 
 
 class NotificationService:
@@ -322,11 +333,18 @@ class NotificationService:
                 ).all()
             )
 
+        # The id is chosen now so the phone alert can carry it: tapping the alert marks
+        # this notification as read.
+        notification_id = str(uuid.uuid4())
+        push_data = dict(payload_data)
+        push_data["notificationId"] = notification_id
+        if actor_id:
+            push_data["actorId"] = actor_id
         outcome = fcm_client.send_to_tokens(
             tokens=tokens,
-            title=title[:160],
+            title=push_title(title, actor)[:160],
             body=body[:500],
-            data=payload_data,
+            data=push_data,
         )
         if outcome.invalid_tokens:
             db.execute(
@@ -336,6 +354,7 @@ class NotificationService:
             )
 
         record = PushNotification(
+            id=notification_id,
             user_id=recipient_id,
             actor_id=actor_id,
             notification_type=notification_type,

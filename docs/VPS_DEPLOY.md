@@ -218,6 +218,33 @@ The copies live on the same VPS, so they do not survive losing the whole server.
   These files hold users' personal data (emails, phone numbers, password hashes). Keep them
   private and never share them or put them in a public place.
 
+## Push notifications (Firebase, one time)
+
+The server sends phone alerts with a Firebase service account key. The key is a secret:
+it lives outside the code folder, in `/etc/tivoo/`, and never goes into git.
+
+1. Firebase console → project `tivoo-fd266` → ⚙️ Project settings → **Service accounts** →
+   **Generate new private key**. A file `tivoo-fd266-firebase-adminsdk-….json` downloads.
+2. On the Mac, copy it to the VPS, then delete the Mac copy:
+   ```bash
+   ssh root@72.62.66.99 'mkdir -p /etc/tivoo && chmod 700 /etc/tivoo'
+   scp ~/Downloads/tivoo-fd266-firebase-adminsdk-*.json root@72.62.66.99:/etc/tivoo/firebase.json
+   rm ~/Downloads/tivoo-fd266-firebase-adminsdk-*.json
+   ```
+3. On the VPS, lock the file and point `.env` at it:
+   ```bash
+   chmod 600 /etc/tivoo/firebase.json
+   cd /opt/tivoo-backend
+   grep -q '^FCM_SERVICE_ACCOUNT_PATH=' .env \
+     && sed -i 's|^FCM_SERVICE_ACCOUNT_PATH=.*|FCM_SERVICE_ACCOUNT_PATH=/etc/tivoo/firebase.json|' .env \
+     || echo 'FCM_SERVICE_ACCOUNT_PATH=/etc/tivoo/firebase.json' >> .env
+   systemctl restart tivoo-api
+   ```
+4. Check: the admin Dashboard's **Server** card shows push as configured.
+
+To replace the key later (for example if it leaked): delete the old key in the same
+Service accounts page, generate a new one and repeat steps 2–3.
+
 ## Hostinger Firewall Check
 In Hostinger hPanel -> **Security -> Firewall**, ensure inbound TCP ports **22** (SSH), **80** (HTTP), and **443** (HTTPS) are allowed.
 For live video also allow **TCP 7881** and **UDP 50000-60000**. Do not open 7880 (nginx proxies it).
