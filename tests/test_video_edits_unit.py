@@ -105,29 +105,37 @@ def test_command_with_every_edit():
     edits = VideoEdits(
         trim_start=1.5, trim_end=9.0, speed=2.0, color_matrix=tuple(WARM), overlay_path=Path("/tmp/layer.png")
     )
-    cmd = build_edit_command("ffmpeg", Path("in.mp4"), Path("out.mp4"), True, edits)
+    cmd = build_edit_command("ffmpeg", Path("in.mp4"), Path("out.mp4"), True, edits, frame_size=(544, 960))
     # Cut before reading (fast and exact with re-encoding), in the original video's time.
     assert cmd[:8] == ["ffmpeg", "-y", "-ss", "1.500", "-t", "7.500", "-i", "in.mp4"]
     assert cmd[8:10] == ["-i", "/tmp/layer.png"]
     graph = cmd[cmd.index("-filter_complex") + 1]
     assert graph.startswith("[0:v]setpts=PTS/2.0000,format=rgb24,colorchannelmixer=rr=1.1000:")
     assert "lutrgb=r='clip(val+12.00,0,255)':g='clip(val+4.00,0,255)':b='clip(val+-6.00,0,255)'" in graph
-    assert "[1:v][base]scale2ref=w='min(main_w,main_h*iw/ih)':h='min(main_h,main_w*ih/iw)'" in graph
+    # The layer is shrunk to the video's own frame (fit inside), then centred.
+    assert "[1:v]scale=544:960:force_original_aspect_ratio=decrease[layer]" in graph
+    assert "scale2ref" not in graph
     assert "overlay=x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2'" in graph
     assert graph.endswith(";[0:a]atempo=2.0000[a]")
     assert cmd[cmd.index("-map") + 1] == "[v]"
     assert "[a]" in cmd and "-c:a" in cmd and cmd[-1] == "out.mp4"
 
 
-def test_layer_fits_the_part_of_the_video_the_editor_shows():
-    # Same sums as the scale2ref expressions: a 720x1280 layer on a 768x1024 (3:4) camera
-    # video spans the full height and sits in the middle, like the editor's 9:16 crop.
-    def fit(main_w, main_h, iw=720, ih=1280):
-        return min(main_w, main_h * iw / ih), min(main_h, main_w * ih / iw)
+def test_layer_is_left_out_without_a_frame_size():
+    edits = VideoEdits(speed=2.0, overlay_path=Path("/tmp/layer.png"))
+    cmd = build_edit_command("ffmpeg", Path("in.mp4"), Path("out.mp4"), True, edits)
+    assert "/tmp/layer.png" not in cmd and "overlay" not in cmd[cmd.index("-filter_complex") + 1]
 
-    assert fit(768, 1024) == (576, 1024)
-    assert fit(1080, 1920) == (1080, 1920)
-    assert fit(1920, 1080) == (607.5, 1080)
+
+def test_turned_phone_videos_use_the_shown_size():
+    from app.services.transcoder_service import VideoProbeResult, _stream_rotation
+
+    turned = VideoProbeResult(duration_seconds=5, width=1920, height=1080, has_audio=True, rotation=-90)
+    assert turned.display_size == (1080, 1920)
+    assert VideoProbeResult(5, 544, 960, True).display_size == (544, 960)
+    assert _stream_rotation({"side_data_list": [{"rotation": -90}]}) == -90
+    assert _stream_rotation({"tags": {"rotate": "90"}}) == 90
+    assert _stream_rotation({}) == 0
 
 
 def test_command_trim_only_keeps_sound_untouched():

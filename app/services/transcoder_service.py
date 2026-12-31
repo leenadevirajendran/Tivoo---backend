@@ -26,6 +26,28 @@ class VideoProbeResult:
     width: int
     height: int
     has_audio: bool
+    rotation: int = 0
+
+    @property
+    def display_size(self) -> tuple[int, int]:
+        """Width and height as the picture is shown (phones store some videos turned)."""
+        if abs(self.rotation) % 180 == 90:
+            return self.height, self.width
+        return self.width, self.height
+
+
+def _stream_rotation(stream: dict) -> int:
+    """The turn a phone stored on the video (0, 90, 180, 270 or negative), from ffprobe."""
+    for side in stream.get("side_data_list") or []:
+        if "rotation" in side:
+            try:
+                return int(float(side["rotation"]))
+            except (TypeError, ValueError):
+                return 0
+    try:
+        return int(float((stream.get("tags") or {}).get("rotate") or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 class TranscoderService:
@@ -70,6 +92,7 @@ class TranscoderService:
         duration = float(info.get("format", {}).get("duration") or 0.0)
         width = 0
         height = 0
+        rotation = 0
         has_audio = False
 
         for stream in info.get("streams", []):
@@ -77,6 +100,7 @@ class TranscoderService:
             if codec_type == "video" and width == 0:
                 width = int(stream.get("width") or 0)
                 height = int(stream.get("height") or 0)
+                rotation = _stream_rotation(stream)
                 if duration == 0.0:
                     duration = float(stream.get("duration") or 0.0)
             elif codec_type == "audio":
@@ -87,6 +111,7 @@ class TranscoderService:
             width=width,
             height=height,
             has_audio=has_audio,
+            rotation=rotation,
         )
 
     def extract_thumbnail(self, input_path: Path, output_jpg: Path) -> bool:
@@ -161,11 +186,13 @@ class TranscoderService:
             return
         self._get_executor().submit(self._run_transcode_job, video_id, raw_local_path, original_volume, edits)
 
-    def _apply_edits(self, source: Path, has_audio: bool, edits: VideoEdits, work_dir: Path) -> Path:
+    def _apply_edits(self, source: Path, probe: VideoProbeResult, edits: VideoEdits, work_dir: Path) -> Path:
         """Bakes the editor's changes into a new file. If FFmpeg fails, the reel keeps the original."""
         settings = get_settings()
         edited = work_dir / "edited.mp4"
-        cmd = build_edit_command(settings.ffmpeg_bin, source, edited, has_audio, edits)
+        cmd = build_edit_command(
+            settings.ffmpeg_bin, source, edited, probe.has_audio, edits, frame_size=probe.display_size
+        )
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
         except (subprocess.SubprocessError, OSError) as exc:
@@ -198,7 +225,7 @@ class TranscoderService:
             source = raw_local_path
             probe = self.probe_video(source)
             if edits is not None and not edits.is_empty:
-                source = self._apply_edits(source, probe.has_audio, edits, work_dir)
+                source = self._apply_edits(source, probe, edits, work_dir)
                 if source != raw_local_path:
                     probe = self.probe_video(source)
             mp4_out = work_dir / "optimized.mp4"

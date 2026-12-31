@@ -126,16 +126,22 @@ def build_edit_command(
     output_path: Path,
     has_audio: bool,
     edits: VideoEdits,
+    frame_size: tuple[int, int] | None = None,
 ) -> list[str]:
-    """One FFmpeg run that applies the edits. Its output goes on to the normal transcode."""
+    """One FFmpeg run that applies the edits. Its output goes on to the normal transcode.
+
+    `frame_size` is the video's picture size as shown (width, height, after rotation).
+    Without it the picture layer is left out, as it could not be placed right.
+    """
+    layer = edits.overlay_path if frame_size and frame_size[0] > 0 and frame_size[1] > 0 else None
     cmd = [ffmpeg_bin, "-y"]
     if edits.trim_start > 0:
         cmd += ["-ss", f"{edits.trim_start:.3f}"]
     if edits.trim_end is not None:
         cmd += ["-t", f"{edits.trim_end - edits.trim_start:.3f}"]
     cmd += ["-i", str(input_path)]
-    if edits.overlay_path is not None:
-        cmd += ["-i", str(edits.overlay_path)]
+    if layer is not None:
+        cmd += ["-i", str(layer)]
 
     vf: list[str] = []
     if edits.speed != 1.0:
@@ -144,14 +150,15 @@ def build_edit_command(
         vf += _color_filters(edits.color_matrix)
     vf.append("format=yuv420p")
     graph = f"[0:v]{','.join(vf)}[base]"
-    if edits.overlay_path is not None:
+    if layer is not None:
         # The editor shows the middle 9:16 part of the video (it fills the frame and crops
         # the rest), and the layer was drawn over that part. So fit the layer inside the
-        # video, centred: for a 3:4 camera video it spans the full height, not the width.
+        # video's frame, centred. (Plain scale with the measured size: scale2ref does not
+        # resize on FFmpeg 8.)
+        fw, fh = frame_size
         graph += (
-            ";[1:v][base]scale2ref="
-            "w='min(main_w,main_h*iw/ih)':h='min(main_h,main_w*ih/iw)'[layer][base2]"
-            ";[base2][layer]overlay=x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2':format=auto,"
+            f";[1:v]scale={fw}:{fh}:force_original_aspect_ratio=decrease[layer]"
+            ";[base][layer]overlay=x='(main_w-overlay_w)/2':y='(main_h-overlay_h)/2':format=auto,"
             "format=yuv420p[v]"
         )
     else:
