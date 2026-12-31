@@ -43,6 +43,31 @@ from app.routers import (
 from app.services.transcoder_service import transcoder_service
 
 
+class GuardedMediaFiles(StaticFiles):
+    """The media folder, with reel files checked first (see app.services.media_access).
+
+    Private reels need the login token of someone allowed to watch them; a reel's original
+    upload is not served once processed. Refused files answer 404, like missing ones.
+    """
+
+    async def get_response(self, path: str, scope):
+        from starlette.concurrency import run_in_threadpool
+        from starlette.exceptions import HTTPException as StarletteHTTPException
+
+        from app.services import media_access
+
+        token = None
+        for name, value in scope.get("headers") or []:
+            if name == b"authorization":
+                raw = value.decode("latin-1")
+                if raw[:7].lower() == "bearer ":
+                    token = raw[7:].strip()
+                break
+        if not await run_in_threadpool(media_access.may_open, path, token):
+            raise StarletteHTTPException(status_code=404)
+        return await super().get_response(path, scope)
+
+
 def _register_media_mime_types() -> None:
     """Ensure HLS playlists, MPEG-TS segments, and MP4 assets serve proper MIME headers."""
     mimetypes.add_type("application/vnd.apple.mpegurl", ".m3u8")
@@ -162,7 +187,7 @@ def create_app() -> FastAPI:
         settings.local_storage_path.mkdir(parents=True, exist_ok=True)
         app.mount(
             "/media",
-            StaticFiles(directory=str(settings.local_storage_path)),
+            GuardedMediaFiles(directory=str(settings.local_storage_path)),
             name="media",
         )
 

@@ -825,6 +825,9 @@ class FeedService:
 
         db.delete(video)
         db.commit()
+        from app.services import media_access
+
+        media_access.forget(video_id)
         return {"message": "Video deleted"}
 
 

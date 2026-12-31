@@ -361,6 +361,10 @@ class TranscoderService:
             video.transcoding_status = "ready"
             video.transcoding_error = None
             db.commit()
+            # The original upload stops being the reel's video: stop serving it now.
+            from app.services import media_access
+
+            media_access.forget(video_id)
         except Exception as exc:
             db.rollback()
             video = db.get(Video, video_id)
