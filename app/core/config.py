@@ -139,7 +139,7 @@ class Settings(BaseSettings):
     # Share links (https://tivoo.in/live/..., /room/..., /reel/..., /u/...)
     share_base_url: str = Field(default="https://tivoo.in")
     share_hosts: str = Field(default="tivoo.in,www.tivoo.in")
-    android_package_name: str = Field(default="com.example.tivoo")
+    android_package_name: str = Field(default="in.tivoo.app")
     # SHA-256 of the key that signs the app, comma separated (debug key until release signing).
     android_sha256_fingerprints: str = Field(
         default="9A:BF:6D:F8:23:F8:A1:15:B5:E8:FF:6D:89:09:E2:E2:6F:7E:84:BC:41:E6:C4:EF:04:66:5F:80:6E:E9:5D:96"

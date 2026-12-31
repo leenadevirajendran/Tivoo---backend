@@ -41,7 +41,7 @@ def client(db, monkeypatch):
     settings = get_settings()
     monkeypatch.setattr(settings, "share_base_url", "https://tivoo.in")
     monkeypatch.setattr(settings, "share_hosts", "tivoo.in,www.tivoo.in")
-    monkeypatch.setattr(settings, "android_package_name", "com.example.tivoo")
+    monkeypatch.setattr(settings, "android_package_name", "in.tivoo.app")
     monkeypatch.setattr(settings, "android_sha256_fingerprints", "aa:bb, CC:DD")
     monkeypatch.setattr(settings, "app_download_url", "")
     app.dependency_overrides[get_db] = lambda: db
@@ -81,7 +81,7 @@ def test_asset_links_lists_package_and_fingerprints(client):
     res = client.get("/.well-known/assetlinks.json")
     assert res.status_code == 200
     target = res.json()[0]["target"]
-    assert target["package_name"] == "com.example.tivoo"
+    assert target["package_name"] == "in.tivoo.app"
     assert target["sha256_cert_fingerprints"] == ["AA:BB", "CC:DD"]
 
 
@@ -94,7 +94,7 @@ def test_live_page_has_preview_tags_and_open_in_app(client, db):
     assert '<meta property="og:title" content="Late night songs · Anna on Tivoo">' in html
     assert 'content="https://tivoo.in/media/live_covers/room1.jpg"' in html
     assert 'content="https://tivoo.in/live/room1"' in html
-    assert "intent://tivoo.in/live/room1#Intent;scheme=https;package=com.example.tivoo;" in html
+    assert "intent://tivoo.in/live/room1#Intent;scheme=https;package=in.tivoo.app;" in html
     assert "12 watching" in html and ">LIVE<" in html
 
 
