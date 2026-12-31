@@ -33,18 +33,29 @@ def render_portal(request: Request) -> HTMLResponse:
         context={
             "app_name": settings.app_name,
             "storage_backend": settings.storage_backend,
-            "mail_sender": settings.mail_sender,
             "smtp_configured": bool(settings.mail_app_password.strip()),
             "max_video_upload_mb": settings.max_video_upload_mb,
             "max_image_upload_mb": settings.max_image_upload_mb,
-            "db_name": settings.db_name,
         },
     )
 
 
 @router.get("/api/health")
 def health_check() -> dict[str, object]:
-    """Report live MySQL database connectivity, FFmpeg readiness, storage, and SMTP config."""
+    """Public: is the server up and can it reach its database. Nothing about the setup.
+
+    The full picture (email, live video, payments...) is admin-only: GET /api/admin/server.
+    """
+    db_ok = check_db_health()
+    return {
+        "status": "ok" if db_ok else "degraded",
+        "app": get_settings().app_name,
+        "database": {"connected": db_ok},
+    }
+
+
+def server_status() -> dict[str, object]:
+    """Database, FFmpeg, storage, email, live video, payments and push setup (admins only)."""
     settings = get_settings()
     db_ok = check_db_health()
     ffmpeg_path = shutil.which(settings.ffmpeg_bin)

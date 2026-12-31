@@ -102,8 +102,7 @@ def test_health_and_mysql_tivoo_schema() -> None:
         health = client.get("/api/health")
         assert health.status_code == 200
         payload = health.json()
-        assert payload["database"]["connected"] is True
-        assert payload["database"]["name"] in ("tivoo", "tivoo_db")
+        assert payload["database"] == {"connected": True}
 
     inspector = inspect(engine)
     tables = set(inspector.get_table_names())

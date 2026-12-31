@@ -15,7 +15,7 @@
         <span class="brand-logo" aria-hidden="true">T</span>
         <div>
           <div class="brand-title">{{ app_name }}</div>
-          <div class="brand-sub">MySQL <code>{{ db_name }}</code> &middot; {{ storage_backend | upper }} Storage</div>
+          <div class="brand-sub">{{ storage_backend | upper }} Storage</div>
         </div>
       </div>
 
@@ -37,7 +37,7 @@
       <section class="card" id="guestCard">
         <h2 class="card-title">Creator Account</h2>
         <p class="muted">
-          Sign in with password or real Email OTP (<code>{{ mail_sender or "SMTP" }}</code>) to upload reels, follow creators, like, and comment. All records persist live in MySQL <code>{{ db_name }}</code>.
+          Sign in with password or Email OTP to upload reels, follow creators, like, and comment.
         </p>
         <div class="stack-row">
           <button id="sidebarSignInBtn" class="btn btn-primary btn-full" type="button">Sign In / OTP</button>
@@ -269,7 +269,7 @@
 
       <div id="otpLoginPanel" class="form-stack hidden">
         <p class="muted small">
-          Real verification email sent from <code>{{ mail_sender or "configured sender" }}</code>.
+          A verification code is sent to your email.
           {% if not smtp_configured %}
           <br><strong class="warn-text">Note:</strong> Set <code>MAIL_APP_PASSWORD</code> in <code>backend/.env</code> to enable live Gmail SMTP delivery.
           {% endif %}

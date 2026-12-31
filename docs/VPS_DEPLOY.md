@@ -20,7 +20,7 @@ The VPS (`http://72.62.66.99`) is the **only** backend. It runs the API, MySQL (
 4. Restart and verify:
    ```bash
    systemctl restart tivoo-api
-   curl http://72.62.66.99/api/health
+   curl https://api.tivoo.in/api/health
    ```
    Confirm `"database": {"connected": true, ...}`.
 
@@ -72,7 +72,7 @@ cd /opt/tivoo-backend
 cp .env.example .env
 # Edit .env: database, JWT_SECRET_KEY and PUBLIC_BASE_URL=http://72.62.66.99
 docker compose up -d --build
-curl http://72.62.66.99/api/health
+curl https://api.tivoo.in/api/health
 ```
 
 ---
@@ -105,7 +105,7 @@ Checks:
 ```bash
 systemctl is-active livekit && curl -s http://127.0.0.1:7880   # active / OK
 curl -s https://live.tivoo.in                                    # OK
-curl -s https://api.tivoo.in/api/health                          # livekitConfigured: true
+curl -s https://api.tivoo.in/api/health                          # {"status":"ok",...}; LiveKit shows in /admin, Dashboard, Server
 ```
 
 > Never run `certbot --nginx -d api.tivoo.in` against the `tivoo` site again: certbot rewrites
@@ -161,7 +161,7 @@ cd /opt/tivoo-backend && .venv/bin/python scripts/import_music.py
 curl -s -H "Authorization: Bearer <a login token>" https://api.tivoo.in/api/music | head -c 300
 ```
 
-Mixing the song into a reel needs ffmpeg (already installed; `/api/health` shows it).
+Mixing the song into a reel needs ffmpeg (already installed; the admin Dashboard's Server card shows it).
 
 ## Database backups (nightly)
 

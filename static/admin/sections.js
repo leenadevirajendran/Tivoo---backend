@@ -18,6 +18,24 @@
         stat(d.liveNow, 'Live now'),
         stat(d.openReports, 'Open reports', d.openReports > 0),
       ));
+      // How the server is set up (admin-only; the public health page shows just "ok").
+      const s = await api('GET', '/api/admin/server');
+      const yes = (v) => h('span', { class: 'pill ' + (v ? 'green' : 'red') }, v ? 'Yes' : 'No');
+      const fact = (label, value) => h('div', {}, h('div', { class: 'muted' }, label), h('div', {}, value));
+      const db = s.database || {}, tr = s.transcoding || {}, mail = s.emailOtp || {};
+      const live = s.liveStreaming || {}, pay = s.payments || {};
+      page.append(h('div', { class: 'card list' },
+        h('h3', {}, 'Server'),
+        h('div', { class: 'facts' },
+          fact('Status', s.status === 'ok' ? h('span', { class: 'pill green' }, 'OK') : h('span', { class: 'pill red' }, s.status)),
+          fact('Environment', s.environment || '–'),
+          fact('Database', h('span', {}, yes(db.connected), ' ' + (db.name || '') + ' @ ' + (db.host || '') + ':' + (db.port || ''))),
+          fact('Storage', (s.storage || {}).backend || '–'),
+          fact('Reel processing (FFmpeg)', yes(tr.enabled && tr.ffmpegAvailable && tr.ffprobeAvailable)),
+          fact('Email codes', h('span', {}, yes(mail.configured), ' ' + (mail.provider || '') + (mail.sender ? ' · ' + mail.sender : ''))),
+          fact('Live video (LiveKit)', yes(live.livekitConfigured)),
+          fact('Payments', h('span', {}, 'Google Play ', yes(pay.googlePlayConfigured), ' Apple ', yes(pay.appleIapConfigured), ' Stripe ', yes(pay.stripeConfigured))),
+          fact('Push notifications', yes((s.fcm || {}).configured)))));
     },
   });
 

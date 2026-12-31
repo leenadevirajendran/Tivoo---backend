@@ -60,6 +60,18 @@ def admin_dashboard(
     return admin_service.dashboard(db)
 
 
+@router.get("/server")
+def admin_server(_: User = Depends(require_admin_user)) -> dict[str, object]:
+    """How the server is set up: database, FFmpeg, storage, email, live video, payments, push.
+
+    Only on/off facts and names, never keys or passwords. Admin-only: the public
+    /api/health says just whether the server is up.
+    """
+    from app.routers.web import server_status
+
+    return server_status()
+
+
 @router.get("/actions", response_model=AdminActionListResponse)
 def admin_actions(
     page: int = Query(default=1, ge=1),
